@@ -18,7 +18,7 @@
 - API 請求 45 秒逾時、AbortController 取消、429／401／403／404／5xx／CORS 可理解錯誤。
 - iOS Safari 朗讀預熱：開始說話／送出文字時先以無聲 utterance 解鎖 speech queue；若自動朗讀被瀏覽器攔截，可點「重新朗讀」以使用者手勢再次觸發。
 - AI 回覆下方提供「朗讀這段」，直接呼叫 iPhone Safari 的 `window.speechSynthesis`／`SpeechSynthesisUtterance`，不使用外部 TTS API。
-- 獨立互動白板分頁：可使用筆刷、形狀、便條貼、縮放與平移，按「✦ AI 分析」後擷取目前畫面交給 CGU Gemma 判讀。
+- 獨立固定白板分頁：可使用筆刷、形狀與便條貼；取消無邊際平移與縮放，按「✦ AI 分析」後以較小快照交給 CGU Gemma 判讀。
 - 白板以 `postMessage` 與主頁溝通；API Key 留在主頁的工作階段，不放入白板 URL 或白板資料。
 - 最近 10 輪對話（最多 20 則訊息）；蘇格拉底模式及一般對話模式。
 - API Key 預設只在記憶體；只有使用者勾選保存時才寫入 `sessionStorage`，永不使用 `localStorage` 保存 Key。其他 UI 設定可保存在 localStorage。
@@ -59,7 +59,7 @@ Google AI Studio 預設使用 `gemini-flash-lite-latest`。原生 Google endpoin
 1. 在主頁右上角點擊白板圖示，開啟新的 `board.html` 分頁。
 2. 先在主頁設定 CGU API Key；CGU 預設模型為 `gemma-4-26b-a4b-it`。
 3. 在白板完成書寫後，點擊工具列的「✦ AI 分析」。
-4. 白板只會在按鈕被點擊時擷取目前可視畫面；分析結果會顯示在白板右側面板。
+4. 白板只會在按鈕被點擊時擷取目前固定畫面；分析結果會顯示在白板右側面板，並與語音對話上下文整合後由主頁自動朗讀。
 
 白板影像分析使用 OpenAI 相容的多模態 `image_url` 訊息格式。CGU endpoint 與 `gemma-4-26b-a4b-it` 是否開放影像輸入、圖片大小限制及 CORS，仍需依實際服務契約確認。
 

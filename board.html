@@ -240,6 +240,20 @@
       white-space: nowrap;
     }
 
+    #fixedBoardLabel {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 82px;
+      height: 38px;
+      padding: 0 10px;
+      border-radius: 7px;
+      background: #eef3f6;
+      color: #26364d;
+      font-size: .82rem;
+      white-space: nowrap;
+    }
+
     #status {
       position: fixed;
       left: 50%;
@@ -419,7 +433,6 @@
         <button class="icon-button" type="button" data-tool="eraser" title="橡皮擦" aria-label="橡皮擦">⌫</button>
         <button class="icon-button" type="button" data-tool="strokeEraser" title="筆畫橡皮擦" aria-label="筆畫橡皮擦">⌧</button>
         <button class="icon-button" type="button" data-tool="select" title="選擇筆畫" aria-label="選擇筆畫">☝</button>
-        <button class="icon-button" type="button" data-tool="pan" title="平移" aria-label="平移">↔</button>
         <button class="icon-button" type="button" data-tool="line" title="直線" aria-label="直線">╱</button>
         <button class="icon-button" type="button" data-tool="rect" title="長方形" aria-label="長方形">□</button>
         <button class="icon-button" type="button" data-tool="circle" title="圓形" aria-label="圓形">○</button>
@@ -454,15 +467,14 @@
         <button class="icon-button" id="undoBtn" type="button" title="返回上一步" aria-label="返回上一步" disabled>↶</button>
         <button class="icon-button danger" id="deleteSelectedBtn" type="button" title="刪除所選" aria-label="刪除所選" disabled>⌦</button>
         <button class="icon-button danger" id="clearBtn" type="button" title="清除白板" aria-label="清除白板">×</button>
-        <button class="icon-button" id="resetViewBtn" type="button" title="回到中心" aria-label="回到中心">⌂</button>
         <button class="icon-button" id="exportPngBtn" type="button" title="匯出 PNG" aria-label="匯出 PNG">⇩</button>
         <button class="icon-button" id="exportJsonBtn" type="button" title="匯出 JSON" aria-label="匯出 JSON">{}</button>
         <button class="icon-button" id="importJsonBtn" type="button" title="匯入 JSON" aria-label="匯入 JSON">⇧</button>
         <button class="analyze-button" id="analyzeBtn" type="button" title="送出目前白板畫面給 AI 分析" aria-label="送出目前白板畫面給 AI 分析">✦ AI 分析</button>
       </div>
 
-      <div class="tool-group" aria-label="縮放比例">
-        <span id="zoomLabel">100%</span>
+      <div class="tool-group" aria-label="白板模式">
+        <span id="fixedBoardLabel">固定白板</span>
       </div>
     </div>
 
@@ -491,12 +503,11 @@
     const widthSlider = document.getElementById("widthSlider");
     const widthValue = document.getElementById("widthValue");
     const smoothToggleBtn = document.getElementById("smoothToggleBtn");
-    const zoomLabel = document.getElementById("zoomLabel");
+    const zoomLabel = document.getElementById("fixedBoardLabel");
     const addStickyBtn = document.getElementById("addStickyBtn");
     const undoBtn = document.getElementById("undoBtn");
     const deleteSelectedBtn = document.getElementById("deleteSelectedBtn");
     const clearBtn = document.getElementById("clearBtn");
-    const resetViewBtn = document.getElementById("resetViewBtn");
     const exportPngBtn = document.getElementById("exportPngBtn");
     const exportJsonBtn = document.getElementById("exportJsonBtn");
     const importJsonBtn = document.getElementById("importJsonBtn");
@@ -1066,7 +1077,7 @@
     }
 
     function updateZoomLabel() {
-      zoomLabel.textContent = Math.round(viewport.zoom * 100) + "%";
+      zoomLabel.textContent = "固定白板";
     }
 
     function setTool(tool) {
@@ -1120,9 +1131,9 @@
       const stickyNotes = [];
       for (const stroke of strokes) {
         typeCounts[stroke.type] = (typeCounts[stroke.type] || 0) + 1;
-        if (stroke.type === "sticky" && stickyNotes.length < 40) {
+        if (stroke.type === "sticky" && stickyNotes.length < 20) {
           stickyNotes.push({
-            text: String(stroke.text || "").slice(0, 500),
+            text: String(stroke.text || "").slice(0, 300),
             x: Number(stroke.x.toFixed(1)),
             y: Number(stroke.y.toFixed(1)),
             width: Number(stroke.noteWidth.toFixed(1)),
@@ -1139,7 +1150,7 @@
     }
 
     function captureBoardImage() {
-      const maxDimension = 2048;
+      const maxDimension = 1280;
       const sourceWidth = canvas.width;
       const sourceHeight = canvas.height;
       const scale = Math.min(1, maxDimension / Math.max(sourceWidth, sourceHeight));
@@ -1290,11 +1301,9 @@
         redoStack = [];
         selectedStrokeId = null;
 
-        if (data.viewport && Number.isFinite(data.viewport.x) && Number.isFinite(data.viewport.y) && Number.isFinite(data.viewport.zoom)) {
-          viewport.x = data.viewport.x;
-          viewport.y = data.viewport.y;
-          viewport.zoom = clamp(data.viewport.zoom, MIN_ZOOM, MAX_ZOOM);
-        }
+        viewport.x = 0;
+        viewport.y = 0;
+        viewport.zoom = 1;
 
         if (data.settings) {
           if (typeof data.settings.color === "string" && /^#[0-9a-f]{6}$/i.test(data.settings.color)) {
@@ -1331,23 +1340,17 @@
     }
 
     function zoomAt(screenX, screenY, newZoom) {
-      const before = screenToWorld(screenX, screenY);
-      viewport.zoom = clamp(newZoom, MIN_ZOOM, MAX_ZOOM);
-      const after = screenToWorld(screenX, screenY);
-
-      viewport.x += before.x - after.x;
-      viewport.y += before.y - after.y;
-      markLayerDirty();
-      requestRedraw();
-      scheduleAutosave();
+      // The board is intentionally finite: zoom and pan are disabled.
+      viewport.x = 0;
+      viewport.y = 0;
+      viewport.zoom = 1;
     }
 
     function panBy(deltaX, deltaY) {
-      viewport.x -= deltaX / viewport.zoom;
-      viewport.y -= deltaY / viewport.zoom;
-      markLayerDirty();
-      requestRedraw();
-      scheduleAutosave();
+      // Kept as a no-op so imported/legacy pointer paths cannot move the board.
+      viewport.x = 0;
+      viewport.y = 0;
+      viewport.zoom = 1;
     }
 
     function cancelDrawing() {
@@ -2207,11 +2210,8 @@
         return;
       }
 
-      if (event.button === 1 || event.button === 2 || isSpacePressed || activeTool === "pan") {
-        beginPan(event);
-      } else {
-        beginDrawing(event);
-      }
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      beginDrawing(event);
     });
 
     canvas.addEventListener("pointermove", (event) => {
@@ -2261,9 +2261,6 @@
 
     canvas.addEventListener("wheel", (event) => {
       event.preventDefault();
-      const point = getCanvasPoint(event);
-      const zoomFactor = event.deltaY < 0 ? 1.1 : 0.9;
-      zoomAt(point.x, point.y, viewport.zoom * zoomFactor);
     }, { passive: false });
 
     document.addEventListener("contextmenu", preventAppGesture, { capture: true });
@@ -2348,16 +2345,6 @@
       }
     });
 
-    resetViewBtn.addEventListener("click", () => {
-      viewport.x = 0;
-      viewport.y = 0;
-      viewport.zoom = 1;
-      markLayerDirty();
-      requestRedraw();
-      scheduleAutosave();
-      showStatus("已回到白板中心。");
-    });
-
     exportPngBtn.addEventListener("click", () => {
       const link = document.createElement("a");
       link.href = canvas.toDataURL("image/png");
@@ -2411,18 +2398,6 @@
         return;
       }
 
-      if (event.code === "Space" && !isEditingTextInput(event.target)) {
-        event.preventDefault();
-        isSpacePressed = true;
-        updatePanCursor();
-      }
-    });
-
-    window.addEventListener("keyup", (event) => {
-      if (event.code === "Space") {
-        isSpacePressed = false;
-        updatePanCursor();
-      }
     });
 
     window.addEventListener("resize", resizeCanvas);
@@ -2483,11 +2458,9 @@
       stickyEditor.style.display = "none";
       updateUndoButton();
 
-      if (data.viewport && Number.isFinite(data.viewport.x) && Number.isFinite(data.viewport.y) && Number.isFinite(data.viewport.zoom)) {
-        viewport.x = data.viewport.x;
-        viewport.y = data.viewport.y;
-        viewport.zoom = clamp(data.viewport.zoom, MIN_ZOOM, MAX_ZOOM);
-      }
+      viewport.x = 0;
+      viewport.y = 0;
+      viewport.zoom = 1;
 
       cancelDrawing();
       markLayerDirty();
