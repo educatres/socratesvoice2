@@ -7,7 +7,7 @@
     <meta name="description" content="以語音與蘇格拉底式 AI 對話的純前端工具" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self' https://api.openai.com https://api.x.ai https://generativelanguage.googleapis.com https://air.cgu.edu.tw; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" />
     <title>Socrates Voice AI｜蘇格拉底語音 AI</title>
-    <link rel="stylesheet" href="./css/app.css?v=rotate-20261126" />
+  <link rel="stylesheet" href="./css/app.css?v=interrupt-20261127" />
   </head>
   <body>
     <div class="app-shell">
@@ -119,8 +119,9 @@
             <button class="start-button" id="start-button" type="button" aria-label="開始收音" title="開始收音"><span id="start-label" class="sr-only">開始收音</span></button>
             <button class="stop-button" id="stop-button" type="button" aria-label="停止收音" title="停止收音" hidden disabled><span class="sr-only">停止收音</span></button>
           </div>
+          <p class="interrupt-hint" id="interrupt-hint" hidden>朗讀中會自動偵測人聲；也可按空白鍵立即停止並開始說話。</p>
           <div class="secondary-controls">
-            <button class="small-button" id="stop-speaking" type="button">停止朗讀</button>
+            <button class="small-button" id="stop-speaking" type="button">停止朗讀（空白鍵）</button>
             <button class="small-button" id="replay-speaking" type="button" hidden>重新朗讀</button>
             <button class="small-button" id="retry-button" type="button" hidden>重試</button>
             <button class="small-button danger" id="clear-conversation" type="button">清除對話</button>
@@ -136,6 +137,6 @@
 
       <footer><span>純前端・API Key 由你自行管理</span><a href="./Socrates_Voice_AI_Spec.md" target="_blank" rel="noreferrer">開發規格</a></footer>
     </div>
-    <script type="module" src="./js/app.js?v=rotate-20261126"></script>
+    <script type="module" src="./js/app.js?v=interrupt-20261127"></script>
   </body>
 </html>

@@ -43,7 +43,7 @@ export function primeSpeechSynthesis(lang = 'zh-TW') {
   }
 }
 
-export function createSpeaker({ getVoice, getRate, getLang, onStart, onEnd, onError }) {
+export function createSpeaker({ getVoice, getRate, getLang, onStart, onEnd, onError, onChunkStart, onChunkEnd }) {
   let stopped = false
   let queue = []
   let index = 0
@@ -52,14 +52,25 @@ export function createSpeaker({ getVoice, getRate, getLang, onStart, onEnd, onEr
   const speakNext = (currentRun) => {
     if (stopped || currentRun !== runId) return
     if (index >= queue.length) { window.clearTimeout(watchdog); onEnd?.(); return }
-    const utterance = new SpeechSynthesisUtterance(queue[index])
+    const chunkIndex = index
+    const chunkText = queue[chunkIndex]
+    const utterance = new SpeechSynthesisUtterance(chunkText)
     utterance.lang = getLang()
     utterance.rate = getRate()
     utterance.volume = 1
     const voice = getVoice()
     if (voice) utterance.voice = voice
-    utterance.onstart = () => { if (currentRun === runId && index === 0) onStart?.() }
-    utterance.onend = () => { if (currentRun !== runId) return; index += 1; speakNext(currentRun) }
+    utterance.onstart = () => {
+      if (currentRun !== runId) return
+      onChunkStart?.({ text: chunkText, index: chunkIndex, total: queue.length })
+      if (chunkIndex === 0) onStart?.({ text: chunkText, index: chunkIndex, total: queue.length })
+    }
+    utterance.onend = () => {
+      if (currentRun !== runId) return
+      onChunkEnd?.({ text: chunkText, index: chunkIndex, total: queue.length })
+      index += 1
+      speakNext(currentRun)
+    }
     utterance.onerror = (event) => { if (currentRun === runId) onError?.(event.error || 'speech-error') }
     window.speechSynthesis.speak(utterance)
   }

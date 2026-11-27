@@ -8,7 +8,8 @@
 
 ## 目前功能
 
-- 半雙工狀態：待命、聆聽、思考、說話、手動續聽與錯誤復原。
+- 半雙工狀態：待命、聆聽、思考、說話、手動續聽與錯誤復原；朗讀時會以獨立 `SpeechRecognition` 監聽人聲，偵測到插話便停止朗讀。
+- 朗讀中按空白鍵可立即停止並開始收音；輸入框、選單與可編輯欄位中的空白鍵仍保留正常輸入。
 - Web Speech API（`SpeechRecognition`／`webkitSpeechRecognition`）支援中文與英文；不支援時仍可手動輸入。
 - `speechSynthesis` 聲音選擇、0.7–1.2 速度、停止朗讀與分句 watchdog 友善流程。
 - 黑底 CSS 蘇格拉底人像動畫；沒有外部影片素材也能運作，`prefers-reduced-motion` 會降低動畫。
@@ -59,6 +60,6 @@ Google AI Studio 預設使用 `gemini-flash-lite-latest`。原生 Google endpoin
 
 純前端無法完全保護瀏覽器中的秘密；請替 API Key 設定來源限制、配額與費用監控。語音辨識可能由 Apple／瀏覽器遠端服務處理；對話文字會送往你選定的模型服務。本專案不主動錄音、不使用追蹤器、不把 Key 寫入 URL、console、錯誤訊息或匯出資料。
 
-iOS Safari 的麥克風權限、自動續聽、TTS voices、背景／鎖屏行為必須在實機驗證。規格要求的 10 輪連續對話、實際 Gemini 配額及各 Provider CORS 未在此環境宣稱已通過；若 Safari 拒絕自動重啟，介面會切換為「點一下繼續」。
+iOS/macOS Safari 的麥克風權限、自動續聽、TTS voices、背景／鎖屏行為必須在實機驗證。朗讀期間的人聲打斷會以 `speechstart`、interim transcript 與朗讀文字相似度降低喇叭回音誤判，但不是完整的音訊回音消除；空白鍵是可靠的手動後備操作。規格要求的 10 輪連續對話、實際 Gemini 配額及各 Provider CORS 未在此環境宣稱已通過；若 Safari 拒絕自動重啟，介面會切換為「點一下繼續」。
 
 若看得到 AI 回覆但沒有聲音，先確認手機不是靜音模式、媒體音量已開啟，接著按「重新朗讀」；Safari 可能需要這個明確的使用者手勢才允許朗讀。

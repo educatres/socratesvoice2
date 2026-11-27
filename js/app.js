@@ -9,10 +9,10 @@ import { createAvatarPlayer } from '../avatar/avatar-player.js'
 const $ = (id) => document.getElementById(id)
 const el = {
   settingsToggle: $('settings-toggle'), settingsPanel: $('settings-panel'), settingsClose: $('settings-close'), menuToggle: $('menu-toggle'), menu: $('quick-menu'), menuClose: $('menu-close'), menuClearConversation: $('menu-clear-conversation'), provider: $('provider-select'), key: $('api-key'), toggleKey: $('toggle-key'), clearKey: $('clear-key'), remember: $('remember-key'), base: $('base-url'), model: $('model-id'), reasoning: $('reasoning-effort'), providerHint: $('provider-hint'), keyHint: $('key-hint'), testProvider: $('test-provider'), testConnection: $('test-connection'), modelResults: $('model-results'),
-  avatarStage: $('avatar-stage'), avatarImage: $('avatar-image'), avatarCaption: $('avatar-caption'), statusDot: $('status-dot'), statusLabel: $('status-label'), statusDetail: $('status-detail'), interimLabel: $('interim-label'), interim: $('interim-text'), manual: $('manual-input'), sendManual: $('send-manual'), conversation: $('conversation-list'), start: $('start-button'), startLabel: $('start-label'), stop: $('stop-button'), stopSpeaking: $('stop-speaking'), replay: $('replay-speaking'), retry: $('retry-button'), clearConversation: $('clear-conversation'), language: $('language'), voice: $('voice-select'), rate: $('speech-rate'), mode: $('conversation-mode'), character: $('avatar-character'), rateValue: $('rate-value'), consent: $('consent'), consentAccept: $('consent-accept'),
+  avatarStage: $('avatar-stage'), avatarImage: $('avatar-image'), avatarCaption: $('avatar-caption'), statusDot: $('status-dot'), statusLabel: $('status-label'), statusDetail: $('status-detail'), interruptHint: $('interrupt-hint'), interimLabel: $('interim-label'), interim: $('interim-text'), manual: $('manual-input'), sendManual: $('send-manual'), conversation: $('conversation-list'), start: $('start-button'), startLabel: $('start-label'), stop: $('stop-button'), stopSpeaking: $('stop-speaking'), replay: $('replay-speaking'), retry: $('retry-button'), clearConversation: $('clear-conversation'), language: $('language'), voice: $('voice-select'), rate: $('speech-rate'), mode: $('conversation-mode'), character: $('avatar-character'), rateValue: $('rate-value'), consent: $('consent'), consentAccept: $('consent-accept'),
 }
 
-const stateLabels = { idle: ['待命', '輸入 API Key 後，按一下開始說話。'], listening: ['聆聽中', '請說話；辨識完成後會送出這一輪內容。'], thinking: ['思考中', '正在將你的話交給模型，請稍候。'], speaking: ['說話中', 'AI 正在朗讀回覆；此時不會啟動麥克風。'], 'await-tap': ['點一下繼續', '自動續聽受到瀏覽器限制，請按開始說話。'], error: ['錯誤', '請檢查設定或重試。'] }
+const stateLabels = { idle: ['待命', '輸入 API Key 後，按一下開始說話。'], listening: ['聆聽中', '請說話；辨識完成後會送出這一輪內容。'], thinking: ['思考中', '正在將你的話交給模型，請稍候。'], speaking: ['說話中', 'AI 正在朗讀；偵測到人聲或按空白鍵即可打斷。'], 'await-tap': ['點一下繼續', '自動續聽受到瀏覽器限制，請按開始說話。'], error: ['錯誤', '請檢查設定或重試。'] }
 let settings = loadSettings()
 let models = []
 let messages = []
@@ -28,7 +28,20 @@ let autoListen = true
 let consentNeeded = !hasConsent()
 let voices = []
 let avatarRotation = 0
+let interruptMonitor = null
+let interruptMonitorToken = 0
+let interruptMonitorRetry = 0
+let interruptConfirmTimer = 0
+let interruptInterimText = ''
+let interruptSpeechStartedAt = 0
+let interruptListening = false
+let interruptContext = null
+let activeSpeakingChunk = ''
+let activeSpeakingText = ''
 const MAX_INPUT_LENGTH = 2000
+const INTERRUPT_CONFIRM_DELAY = 420
+const INTERRUPT_FALLBACK_DELAY = 700
+const INTERRUPT_RESTART_DELAY = 120
 
 const avatar = createAvatar(el.avatarStage, el.avatarCaption)
 const state = new ConversationState((next, detail) => {
@@ -44,6 +57,7 @@ const state = new ConversationState((next, detail) => {
   el.stop.disabled = next !== STATES.LISTENING
   el.start.setAttribute('aria-label', next === STATES.SPEAKING ? '朗讀中' : '開始收音')
   el.start.title = next === STATES.SPEAKING ? '朗讀中' : '開始收音'
+  if (el.interruptHint) el.interruptHint.hidden = next !== STATES.SPEAKING
   if (next === STATES.ERROR) el.retry.hidden = false
   else if (next !== STATES.THINKING) el.retry.hidden = true
 })
@@ -95,13 +109,197 @@ function populateVoices() {
 }
 
 function getVoice() { return voices.find((voice) => voice.name === settings.voiceName) || null }
-const speaker = createSpeaker({ getVoice, getRate: () => Number(settings.rate), getLang: () => settings.language, onStart: () => state.set(STATES.SPEAKING), onEnd: () => onSpeechEnd(), onError: (reason) => { if (lastReply) el.replay.hidden = false; state.set(STATES.AWAIT_TAP, reason === 'unsupported' ? '此瀏覽器不支援朗讀，仍可閱讀文字。' : '朗讀遇到瀏覽器限制；請按「重新朗讀」或按開始說話。') } })
+
+function normalizeSpeechText(value) {
+  return String(value || '').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+}
+
+function textSimilarity(first, second) {
+  const a = normalizeSpeechText(first)
+  const b = normalizeSpeechText(second)
+  if (!a || !b) return 0
+  if (a === b) return 1
+  if (a.includes(b) || b.includes(a)) return Math.min(a.length, b.length) / Math.max(a.length, b.length)
+  const grams = (value) => new Set(value.length < 2 ? [value] : Array.from({ length: value.length - 1 }, (_, index) => value.slice(index, index + 2)))
+  const aGrams = grams(a)
+  const bGrams = grams(b)
+  const shared = [...aGrams].filter((gram) => bGrams.has(gram)).length
+  return shared / Math.max(aGrams.size, bGrams.size)
+}
+
+function isLikelySpeechEcho(text) {
+  const candidate = normalizeSpeechText(text)
+  if (candidate.length < 3) return false
+  return [activeSpeakingChunk, activeSpeakingText].some((source) => {
+    const normalized = normalizeSpeechText(source)
+    return normalized.length >= 3 && textSimilarity(candidate, normalized) >= 0.64
+  })
+}
+
+function clearInterruptTimers() {
+  window.clearTimeout(interruptConfirmTimer)
+  window.clearTimeout(interruptMonitorRetry)
+  interruptConfirmTimer = 0
+  interruptMonitorRetry = 0
+}
+
+function stopInterruptMonitoring({ invalidate = true, abort = true } = {}) {
+  clearInterruptTimers()
+  if (invalidate) interruptMonitorToken += 1
+  const monitor = interruptMonitor
+  interruptMonitor = null
+  interruptInterimText = ''
+  interruptSpeechStartedAt = 0
+  if (abort && monitor) {
+    try { monitor.abort() } catch { /* ignore */ }
+  }
+}
+
+function isInterruptMonitorCurrent(token) {
+  return token === interruptMonitorToken && interruptMonitor && state.state === STATES.SPEAKING
+}
+
+function scheduleInterruptConfirmation(token, delay = INTERRUPT_CONFIRM_DELAY) {
+  window.clearTimeout(interruptConfirmTimer)
+  interruptConfirmTimer = window.setTimeout(() => {
+    if (!isInterruptMonitorCurrent(token)) return
+    const candidate = interruptInterimText.trim()
+    if (candidate && !isLikelySpeechEcho(candidate)) {
+      interruptAndListen('voice', candidate, { final: false })
+      return
+    }
+    if (!candidate && interruptSpeechStartedAt) {
+      const elapsed = performance.now() - interruptSpeechStartedAt
+      if (elapsed >= INTERRUPT_FALLBACK_DELAY) interruptAndListen('voice', '', { final: false })
+      else scheduleInterruptConfirmation(token, INTERRUPT_FALLBACK_DELAY - elapsed)
+    }
+  }, delay)
+}
+
+function restartInterruptMonitor(token) {
+  if (token !== interruptMonitorToken || state.state !== STATES.SPEAKING || !interruptMonitor) return
+  window.clearTimeout(interruptMonitorRetry)
+  interruptMonitorRetry = window.setTimeout(() => {
+    if (token !== interruptMonitorToken || state.state !== STATES.SPEAKING || !interruptMonitor) return
+    try { interruptMonitor.start() } catch { restartInterruptMonitor(token) }
+  }, INTERRUPT_RESTART_DELAY)
+}
+
+function startInterruptMonitoring() {
+  stopInterruptMonitoring()
+  interruptListening = false
+  interruptContext = null
+  if (!recognitionSupported() || state.state !== STATES.SPEAKING) return
+  const token = interruptMonitorToken
+  const monitor = createRecognition({
+    lang: settings.language,
+    continuous: false,
+    onStart: () => { if (token === interruptMonitorToken) { interruptInterimText = ''; interruptSpeechStartedAt = 0 } },
+    onSpeechStart: () => {
+      if (!isInterruptMonitorCurrent(token)) return
+      interruptSpeechStartedAt = performance.now()
+      scheduleInterruptConfirmation(token)
+    },
+    onSoundStart: () => {
+      if (!isInterruptMonitorCurrent(token) || interruptSpeechStartedAt) return
+      interruptSpeechStartedAt = performance.now()
+    },
+    onInterim: (text) => {
+      if (token !== interruptMonitorToken || !interruptMonitor) return
+      interruptInterimText = text
+      if (interruptListening) {
+        el.interim.textContent = text
+        el.interimLabel.textContent = '辨識中'
+        return
+      }
+      if (!isInterruptMonitorCurrent(token) || isLikelySpeechEcho(text)) return
+      scheduleInterruptConfirmation(token, interruptSpeechStartedAt ? 180 : INTERRUPT_CONFIRM_DELAY)
+    },
+    onFinal: (text) => {
+      if (token !== interruptMonitorToken || !interruptMonitor) return
+      if (interruptListening) {
+        pendingText = `${pendingText} ${text}`.trim()
+        try { interruptMonitor.stop() } catch { /* ignore */ }
+        return
+      }
+      if (!isInterruptMonitorCurrent(token) || isLikelySpeechEcho(text)) return
+      interruptInterimText = text
+      interruptAndListen('voice', text, { final: true })
+    },
+    onNoSpeech: () => {
+      if (token === interruptMonitorToken && !interruptListening) restartInterruptMonitor(token)
+    },
+    onError: (error) => {
+      if (token !== interruptMonitorToken) return
+      if (error === 'aborted') return
+      if (!interruptListening && (error === 'no-speech' || error === 'audio-capture')) restartInterruptMonitor(token)
+    },
+    onEnd: () => {
+      if (token !== interruptMonitorToken) return
+      if (interruptListening) {
+        const context = interruptContext
+        interruptListening = false
+        interruptContext = null
+        interruptMonitor = null
+        interruptMonitorToken += 1
+        clearInterruptTimers()
+        if (context) finishListening(context.session, context.turn)
+        return
+      }
+      restartInterruptMonitor(token)
+    },
+  })
+  if (!monitor) return
+  interruptMonitor = monitor
+  try { monitor.start() } catch { restartInterruptMonitor(token) }
+}
+
+const speaker = createSpeaker({
+  getVoice,
+  getRate: () => Number(settings.rate),
+  getLang: () => settings.language,
+  onChunkStart: ({ text }) => { activeSpeakingChunk = text },
+  onStart: () => { state.set(STATES.SPEAKING); startInterruptMonitoring() },
+  onEnd: () => onSpeechEnd(),
+  onError: (reason) => {
+    stopInterruptMonitoring()
+    if (lastReply) el.replay.hidden = false
+    state.set(STATES.AWAIT_TAP, reason === 'unsupported' ? '此瀏覽器不支援朗讀，仍可閱讀文字。' : '朗讀遇到瀏覽器限制；請按「重新朗讀」或按開始說話。')
+  },
+})
 
 function onSpeechEnd() {
+  stopInterruptMonitoring()
   if (state.state !== STATES.SPEAKING) return
   if (autoListen && document.visibilityState === 'visible' && recognitionSupported()) {
     window.setTimeout(() => { if (state.state === STATES.SPEAKING) beginListening(true) }, 350)
   } else state.set(STATES.AWAIT_TAP)
+}
+
+function interruptAndListen(source, candidate = '', { final = false } = {}) {
+  if (source === 'voice') {
+    if (state.state !== STATES.SPEAKING || !interruptMonitor || interruptListening) return
+    interruptListening = true
+    interruptContext = { session: state.beginSession(), turn: state.nextTurn() }
+    pendingText = final ? candidate.trim().slice(0, MAX_INPUT_LENGTH) : ''
+    recognition = interruptMonitor
+    recognitionStarted = true
+    recognitionEnded = false
+    clearInterruptTimers()
+    state.set(STATES.LISTENING, '偵測到人聲，已停止朗讀；請繼續說話。')
+    el.interimLabel.textContent = pendingText ? '辨識中' : '請說話'
+    el.interim.textContent = pendingText || '請繼續說話…'
+    speaker.stop()
+    if (final) {
+      try { interruptMonitor.stop() } catch { /* ignore */ }
+    }
+    return
+  }
+  if (state.state !== STATES.SPEAKING) return
+  autoListen = true
+  stopInterruptMonitoring()
+  speaker.stop()
+  beginListening(false, { speakerAlreadyStopped: true, detail: '已由空白鍵停止朗讀；請說話。' })
 }
 
 function renderConversation() {
@@ -138,12 +336,15 @@ function finishListening(session, turn) {
   window.setTimeout(() => submitText(text, session, turn), 0)
 }
 
-function beginListening(isAuto = false) {
+function beginListening(isAuto = false, { speakerAlreadyStopped = false, detail = '' } = {}) {
   if (!isAuto) {
     // Cancel any old utterance before creating the user-gesture warm-up.
     // Do not cancel it again when recognition finishes: Safari needs the
     // warm-up to stay queued until the real response is added.
-    speaker.stop()
+    if (!speakerAlreadyStopped) {
+      stopInterruptMonitoring()
+      speaker.stop()
+    }
     primeSpeechSynthesis(settings.language)
     populateVoices()
   }
@@ -154,12 +355,12 @@ function beginListening(isAuto = false) {
   // mode controls the prompt style, not whether the hands-free loop runs.
   autoListen = true
   state.beginSession(); const session = state.session; const turn = state.nextTurn(); resetRecognition(); recognitionEnded = false
-  recognition = createRecognition({ lang: settings.language, onStart: () => { window.clearTimeout(recognitionWatchdog); recognitionStarted = true; state.set(STATES.LISTENING); el.interimLabel.textContent = '辨識中'; el.interim.textContent = '請說話…' }, onInterim: (text) => { el.interim.textContent = text; el.interimLabel.textContent = '辨識中' }, onFinal: (text) => { pendingText = `${pendingText} ${text}`.trim(); try { recognition?.stop() } catch { /* ignore */ } }, onError: (error) => { if (error === 'aborted') return; resetRecognition(); if (error === 'not-allowed' || error === 'service-not-allowed') setStatusError('麥克風權限被拒絕，請在 Safari 網站設定允許麥克風，或改用文字輸入。'); else setStatusError(`語音辨識失敗（${error}），可重試或改用文字輸入。`) }, onEnd: () => { window.clearTimeout(recognitionWatchdog); recognitionEnded = true; if (pendingText) finishListening(session, turn); else if (state.state === STATES.LISTENING && recognitionStarted) state.set(STATES.AWAIT_TAP, '沒有辨識到文字，請再試一次。') } })
+  recognition = createRecognition({ lang: settings.language, onStart: () => { window.clearTimeout(recognitionWatchdog); recognitionStarted = true; state.set(STATES.LISTENING, detail); el.interimLabel.textContent = '辨識中'; el.interim.textContent = '請說話…' }, onInterim: (text) => { el.interim.textContent = text; el.interimLabel.textContent = '辨識中' }, onFinal: (text) => { pendingText = `${pendingText} ${text}`.trim(); try { recognition?.stop() } catch { /* ignore */ } }, onError: (error) => { if (error === 'aborted') return; resetRecognition(); if (error === 'not-allowed' || error === 'service-not-allowed') setStatusError('麥克風權限被拒絕，請在 Safari 網站設定允許麥克風，或改用文字輸入。'); else setStatusError(`語音辨識失敗（${error}），可重試或改用文字輸入。`) }, onEnd: () => { window.clearTimeout(recognitionWatchdog); recognitionEnded = true; if (pendingText) finishListening(session, turn); else if (state.state === STATES.LISTENING && recognitionStarted) state.set(STATES.AWAIT_TAP, '沒有辨識到文字，請再試一次。') } })
   try { recognition.start() } catch { setStatusError('無法啟動麥克風，請重試或改用文字輸入。') }
   recognitionWatchdog = window.setTimeout(() => { if (!recognitionStarted && state.isCurrent(session, turn)) { resetRecognition(); state.set(STATES.AWAIT_TAP, '瀏覽器沒有啟動語音辨識，請再試一次或改用文字輸入。') } }, 8000)
 }
 
-function stopAll() { autoListen = false; state.invalidate(); resetRecognition(); activeAbort?.abort(); activeAbort = null; speaker.stop(); window.speechSynthesis?.cancel?.(); state.set(STATES.IDLE); el.interimLabel.textContent = '已停止'; el.interim.textContent = '按一下開始說話，或直接輸入文字。' }
+function stopAll() { autoListen = false; state.invalidate(); interruptListening = false; interruptContext = null; stopInterruptMonitoring(); resetRecognition(); activeAbort?.abort(); activeAbort = null; speaker.stop(); window.speechSynthesis?.cancel?.(); state.set(STATES.IDLE); el.interimLabel.textContent = '已停止'; el.interim.textContent = '按一下開始說話，或直接輸入文字。' }
 
 async function submitText(text, session = state.session, turn = state.nextTurn()) {
   if (!text.trim() || !state.isCurrent(session, turn)) return
@@ -171,7 +372,7 @@ async function submitText(text, session = state.session, turn = state.nextTurn()
   try {
     const reply = await generateReply(config(), messages, { language: settings.language, mode: settings.mode, signal: activeAbort.signal })
     if (!state.isCurrent(session, turn)) return
-    messages = [...messages, { role: 'assistant', content: reply }].slice(-20); lastReply = reply; el.replay.hidden = false; renderConversation(); state.set(STATES.SPEAKING); speaker.speak(reply)
+    messages = [...messages, { role: 'assistant', content: reply }].slice(-20); lastReply = reply; activeSpeakingText = reply; el.replay.hidden = false; renderConversation(); state.set(STATES.SPEAKING); speaker.speak(reply)
   } catch (error) {
     if (!state.isCurrent(session, turn)) return
     const message = error instanceof Error ? error.message : '模型請求失敗。'
@@ -206,9 +407,11 @@ async function testConnection() {
 function speakFromUserGesture(text) {
   if (!text) return
   autoListen = true
+  stopInterruptMonitoring()
   speaker.stop()
   populateVoices()
   window.speechSynthesis?.resume?.()
+  activeSpeakingText = text
   state.set(STATES.SPEAKING, '正在使用 iPhone 內建語音朗讀。')
   speaker.speak(text)
 }
@@ -217,7 +420,7 @@ function replayLastReply() { speakFromUserGesture(lastReply) }
 
 function primaryAction() {
   if (state.state === STATES.LISTENING) { stopAll(); return }
-  if (state.state === STATES.SPEAKING) { speaker.stop(); state.set(STATES.AWAIT_TAP, '朗讀已停止；按開始收音繼續。'); return }
+  if (state.state === STATES.SPEAKING) { stopInterruptMonitoring(); speaker.stop(); state.set(STATES.AWAIT_TAP, '朗讀已停止；按開始收音繼續。'); return }
   if (state.state === STATES.THINKING) return
   beginListening(false)
 }
@@ -253,12 +456,22 @@ function handleAvatarRotation(event) {
   else if (event.key === 'ArrowRight') { event.preventDefault(); rotateAvatar(90) }
 }
 
+function handleKeyboard(event) {
+  const typingTarget = event.target?.closest?.('input, textarea, select, [contenteditable="true"]')
+  if (event.code === 'Space' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && !typingTarget && state.state === STATES.SPEAKING) {
+    event.preventDefault()
+    interruptAndListen('space')
+    return
+  }
+  handleAvatarRotation(event)
+}
+
 function setupEvents() {
   el.settingsToggle.addEventListener('click', () => el.settingsPanel.hidden ? openSettings() : closeSettings()); el.settingsClose.addEventListener('click', closeSettings); el.menuToggle.addEventListener('click', () => el.menu.hidden ? openMenu() : closeMenu()); el.menuClose.addEventListener('click', closeMenu)
   el.provider.addEventListener('change', (event) => selectProvider(event.target.value)); el.key.addEventListener('input', () => { settings = { ...settings, apiKey: el.key.value }; models = []; showModels(''); persist() }); el.toggleKey.addEventListener('click', () => { const visible = el.key.type === 'text'; el.key.type = visible ? 'password' : 'text'; el.toggleKey.textContent = visible ? '顯示' : '隱藏' }); el.clearKey.addEventListener('click', () => { clearStoredKey(settings.provider); settings = { ...settings, apiKey: '', rememberKey: false }; el.key.value = ''; el.remember.checked = false; persist(); showModels('已清除目前 Provider 的 API Key。') }); el.remember.addEventListener('change', () => { settings = { ...settings, rememberKey: el.remember.checked }; persist() }); el.base.addEventListener('change', () => { settings = { ...settings, baseUrl: el.base.value.trim() }; persist() }); el.model.addEventListener('input', () => { settings = { ...settings, modelId: el.model.value.trim() }; persist() }); el.reasoning.addEventListener('change', () => { settings = { ...settings, reasoningEffort: el.reasoning.value }; persist() }); el.testProvider.addEventListener('click', testProvider); el.testConnection.addEventListener('click', testConnection)
   el.language.addEventListener('change', () => { settings = { ...settings, language: el.language.value, voiceName: '' }; persist(); populateVoices() }); el.voice.addEventListener('change', () => { settings = { ...settings, voiceName: el.voice.value }; persist() }); el.rate.addEventListener('input', () => { settings = { ...settings, rate: Number(el.rate.value) }; el.rateValue.value = el.rate.value; persist() }); el.mode.addEventListener('change', () => { settings = { ...settings, mode: el.mode.value }; avatar.setVariant(settings.mode); persist() }); el.character.addEventListener('change', () => { settings = { ...settings, character: el.character.value }; avatar.setCharacter(settings.character); persist() })
-  el.start.addEventListener('click', primaryAction); el.stop.addEventListener('click', stopAll); el.stopSpeaking.addEventListener('click', () => { speaker.stop(); state.set(STATES.AWAIT_TAP, '朗讀已停止；按「重新朗讀」或開始說話繼續。') }); el.replay.addEventListener('click', replayLastReply); el.retry.addEventListener('click', retry); el.clearConversation.addEventListener('click', clearConversation); el.menuClearConversation.addEventListener('click', clearConversation); el.sendManual.addEventListener('click', () => { const value = el.manual.value.trim(); if (value) { if (state.state === STATES.SPEAKING) speaker.stop(); primeSpeechSynthesis(settings.language); populateVoices(); state.beginSession(); submitText(value, state.session, state.nextTurn()) } }); el.manual.addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') el.sendManual.click() })
-  el.consentAccept.addEventListener('click', () => { saveConsent(); consentNeeded = false; el.consent.hidden = true; beginListening(false) }); window.addEventListener('keydown', handleAvatarRotation); window.speechSynthesis?.addEventListener?.('voiceschanged', populateVoices); document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' && (state.state === STATES.LISTENING || state.state === STATES.SPEAKING || state.state === STATES.THINKING)) stopAll() })
+  el.start.addEventListener('click', primaryAction); el.stop.addEventListener('click', stopAll); el.stopSpeaking.addEventListener('click', () => { stopInterruptMonitoring(); speaker.stop(); state.set(STATES.AWAIT_TAP, '朗讀已停止；按「重新朗讀」或開始說話繼續。') }); el.replay.addEventListener('click', replayLastReply); el.retry.addEventListener('click', retry); el.clearConversation.addEventListener('click', clearConversation); el.menuClearConversation.addEventListener('click', clearConversation); el.sendManual.addEventListener('click', () => { const value = el.manual.value.trim(); if (value) { if (state.state === STATES.SPEAKING) { stopInterruptMonitoring(); speaker.stop() }; primeSpeechSynthesis(settings.language); populateVoices(); state.beginSession(); submitText(value, state.session, state.nextTurn()) } }); el.manual.addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') el.sendManual.click() })
+  el.consentAccept.addEventListener('click', () => { saveConsent(); consentNeeded = false; el.consent.hidden = true; beginListening(false) }); window.addEventListener('keydown', handleKeyboard); window.speechSynthesis?.addEventListener?.('voiceschanged', populateVoices); document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' && (state.state === STATES.LISTENING || state.state === STATES.SPEAKING || state.state === STATES.THINKING)) stopAll() })
 }
 
 document.body.classList.add('minimal-mode')
