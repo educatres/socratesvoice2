@@ -41,7 +41,12 @@ let activeSpeakingText = ''
 let boardWindow = null
 let boardAnalysisAbort = null
 let boardAnalysisRequestId = ''
+let boardAnalysisInFlight = false
+let pendingBoardFollowUp = null
+let boardFollowUpRunning = false
+let speechEndTimer = 0
 const MAX_INPUT_LENGTH = 2000
+const MAX_BOARD_ANALYSIS_LENGTH = 4200
 const WHITEBOARD_MODEL_ID = 'gemma-4-26b-a4b-it'
 const INTERRUPT_CONFIRM_DELAY = 420
 const INTERRUPT_FALLBACK_DELAY = 700
@@ -97,6 +102,19 @@ function openBoard() {
   opened.focus?.()
 }
 
+function prepareVoiceForBoardAnalysis() {
+  autoListen = false
+  stopInterruptMonitoring()
+  if (state.state === STATES.SPEAKING) return
+  state.invalidate()
+  resetRecognition()
+  activeAbort?.abort()
+  activeAbort = null
+  if (state.state === STATES.LISTENING || state.state === STATES.THINKING) {
+    state.set(STATES.IDLE, '白板分析中；完成後會根據白板內容回覆。')
+  }
+}
+
 function handleBoardMessage(event) {
   if (!isBoardMessage(event)) return
   const message = event.data
@@ -111,6 +129,7 @@ function handleBoardMessage(event) {
   if (!requestId) return
   boardAnalysisAbort?.abort()
   boardAnalysisRequestId = requestId
+  prepareVoiceForBoardAnalysis()
   if (!settings.apiKey.trim()) {
     postBoardMessage({ type: 'socrates.board.analysis-error', requestId, error: '請先回到主頁設定 API Key，再送出白板分析。' })
     return
@@ -122,6 +141,7 @@ function handleBoardMessage(event) {
 
   const controller = new AbortController()
   boardAnalysisAbort = controller
+  boardAnalysisInFlight = true
   postBoardMessage({ type: 'socrates.board.analysis-started', requestId, modelId: settings.modelId })
   generateVisionReply(config(), {
     image: message.image,
@@ -132,12 +152,59 @@ function handleBoardMessage(event) {
   }).then((reply) => {
     if (controller.signal.aborted || boardAnalysisRequestId !== requestId) return
     postBoardMessage({ type: 'socrates.board.analysis-result', requestId, text: reply, modelId: settings.modelId })
+    queueBoardFollowUp(reply, requestId)
   }).catch((error) => {
     if (controller.signal.aborted || boardAnalysisRequestId !== requestId) return
     postBoardMessage({ type: 'socrates.board.analysis-error', requestId, error: error instanceof Error ? error.message : '白板分析失敗。' })
   }).finally(() => {
     if (boardAnalysisRequestId === requestId) boardAnalysisAbort = null
+    if (boardAnalysisRequestId === requestId) boardAnalysisInFlight = false
   })
+}
+
+function queueBoardFollowUp(analysis, requestId) {
+  const text = String(analysis || '').trim().slice(0, MAX_BOARD_ANALYSIS_LENGTH)
+  if (!text) return
+  pendingBoardFollowUp = { analysis: text, requestId }
+  postBoardMessage({ type: 'socrates.board.followup-queued', requestId, message: state.state === STATES.SPEAKING ? '白板分析已完成，等目前朗讀結束後再回覆。' : '白板分析已完成，準備產生語音回覆。' })
+  if (speechEndTimer) {
+    window.clearTimeout(speechEndTimer)
+    speechEndTimer = 0
+    window.setTimeout(() => runPendingBoardFollowUp({ afterSpeech: true }), 0)
+  } else {
+    runPendingBoardFollowUp()
+  }
+}
+
+async function runPendingBoardFollowUp({ afterSpeech = false } = {}) {
+  if (boardFollowUpRunning || !pendingBoardFollowUp) return
+  if ((state.state === STATES.SPEAKING && !afterSpeech) || [STATES.THINKING, STATES.LISTENING].includes(state.state)) return
+  if (document.visibilityState !== 'visible') {
+    postBoardMessage({ type: 'socrates.board.followup-waiting-visibility', requestId: pendingBoardFollowUp.requestId, message: '主頁目前在背景；切回主頁後才會開始朗讀白板回覆。' })
+    return
+  }
+  if (!settings.apiKey.trim()) {
+    postBoardMessage({ type: 'socrates.board.followup-error', requestId: pendingBoardFollowUp.requestId, error: '請先設定 API Key，才能產生白板語音回覆。' })
+    pendingBoardFollowUp = null
+    return
+  }
+
+  const item = pendingBoardFollowUp
+  pendingBoardFollowUp = null
+  boardFollowUpRunning = true
+  postBoardMessage({ type: 'socrates.board.followup-started', requestId: item.requestId })
+  if (afterSpeech && state.state === STATES.SPEAKING) state.set(STATES.AWAIT_TAP, '正在根據白板分析準備下一段回覆。')
+  const prompt = `學生剛完成一張白板，以下是白板影像分析結果：\n<board_analysis>\n${item.analysis}\n</board_analysis>\n請根據這份分析結果回應學生目前的思路。先簡短指出你看見的重點，再提出一個具體、一次只問一題的蘇格拉底式引導問題。不要提到你是由另一個模型先分析，也不要逐字重複整份分析。`
+  state.beginSession()
+  const session = state.session
+  const turn = state.nextTurn()
+  try {
+    const reply = await submitText(prompt, session, turn, { source: 'board', displayContent: item.analysis, maxLength: MAX_BOARD_ANALYSIS_LENGTH + 500 })
+    if (reply) postBoardMessage({ type: 'socrates.board.followup-result', requestId: item.requestId, text: reply })
+    else if (state.state === STATES.ERROR) postBoardMessage({ type: 'socrates.board.followup-error', requestId: item.requestId, error: el.modelResults.textContent || '無法產生白板語音回覆。' })
+  } finally {
+    boardFollowUpRunning = false
+  }
 }
 
 function persist() { saveSettings(settings) }
@@ -347,9 +414,15 @@ const speaker = createSpeaker({
 function onSpeechEnd() {
   stopInterruptMonitoring()
   if (state.state !== STATES.SPEAKING) return
-  if (autoListen && document.visibilityState === 'visible' && recognitionSupported()) {
-    window.setTimeout(() => { if (state.state === STATES.SPEAKING) beginListening(true) }, 350)
-  } else state.set(STATES.AWAIT_TAP)
+  window.clearTimeout(speechEndTimer)
+  speechEndTimer = window.setTimeout(() => {
+    speechEndTimer = 0
+    if (pendingBoardFollowUp) {
+      runPendingBoardFollowUp({ afterSpeech: true })
+    } else if (autoListen && document.visibilityState === 'visible' && recognitionSupported()) {
+      if (state.state === STATES.SPEAKING) beginListening(true)
+    } else if (state.state === STATES.SPEAKING) state.set(STATES.AWAIT_TAP)
+  }, 350)
 }
 
 function interruptAndListen(source, candidate = '', { final = false } = {}) {
@@ -382,8 +455,8 @@ function renderConversation() {
   el.conversation.replaceChildren()
   for (const message of messages) {
     const article = document.createElement('article'); article.className = `message ${message.role}`
-    const heading = document.createElement('span'); heading.className = 'message-role'; heading.textContent = message.role === 'user' ? '你' : '蘇格拉底'
-    const text = document.createElement('p'); text.textContent = message.content
+    const heading = document.createElement('span'); heading.className = 'message-role'; heading.textContent = message.source === 'board' ? '白板分析' : message.role === 'user' ? '你' : '蘇格拉底'
+    const text = document.createElement('p'); text.textContent = message.displayContent || message.content
     article.append(heading, text)
     if (message.role === 'assistant') {
       const speakButton = document.createElement('button')
@@ -436,19 +509,19 @@ function beginListening(isAuto = false, { speakerAlreadyStopped = false, detail 
   recognitionWatchdog = window.setTimeout(() => { if (!recognitionStarted && state.isCurrent(session, turn)) { resetRecognition(); state.set(STATES.AWAIT_TAP, '瀏覽器沒有啟動語音辨識，請再試一次或改用文字輸入。') } }, 8000)
 }
 
-function stopAll() { autoListen = false; state.invalidate(); interruptListening = false; interruptContext = null; stopInterruptMonitoring(); resetRecognition(); activeAbort?.abort(); activeAbort = null; speaker.stop(); window.speechSynthesis?.cancel?.(); state.set(STATES.IDLE); el.interimLabel.textContent = '已停止'; el.interim.textContent = '按一下開始說話，或直接輸入文字。' }
+function stopAll() { autoListen = false; window.clearTimeout(speechEndTimer); speechEndTimer = 0; state.invalidate(); interruptListening = false; interruptContext = null; stopInterruptMonitoring(); resetRecognition(); activeAbort?.abort(); activeAbort = null; speaker.stop(); window.speechSynthesis?.cancel?.(); state.set(STATES.IDLE); el.interimLabel.textContent = '已停止'; el.interim.textContent = '按一下開始說話，或直接輸入文字。' }
 
-async function submitText(text, session = state.session, turn = state.nextTurn()) {
+async function submitText(text, session = state.session, turn = state.nextTurn(), { source = '', displayContent = '', maxLength = MAX_INPUT_LENGTH } = {}) {
   if (!text.trim() || !state.isCurrent(session, turn)) return
   if (!settings.apiKey.trim()) { openSettings(true); setStatusError('請先輸入 API Key。'); return }
   if (state.state === STATES.THINKING) return
-  const userMessage = { role: 'user', content: text.trim().slice(0, MAX_INPUT_LENGTH) }
+  const userMessage = { role: 'user', content: text.trim().slice(0, maxLength), ...(source ? { source } : {}), ...(displayContent ? { displayContent } : {}) }
   messages = [...messages, userMessage].slice(-20); renderConversation(); el.manual.value = ''; lastPrompt = text.trim(); state.set(STATES.THINKING); el.retry.hidden = true
   activeAbort = new AbortController()
   try {
     const reply = await generateReply(config(), messages, { language: settings.language, mode: settings.mode, signal: activeAbort.signal })
     if (!state.isCurrent(session, turn)) return
-    messages = [...messages, { role: 'assistant', content: reply }].slice(-20); lastReply = reply; activeSpeakingText = reply; el.replay.hidden = false; renderConversation(); state.set(STATES.SPEAKING); speaker.speak(reply)
+    messages = [...messages, { role: 'assistant', content: reply }].slice(-20); lastReply = reply; activeSpeakingText = reply; el.replay.hidden = false; renderConversation(); state.set(STATES.SPEAKING); speaker.speak(reply); return reply
   } catch (error) {
     if (!state.isCurrent(session, turn)) return
     const message = error instanceof Error ? error.message : '模型請求失敗。'
@@ -547,7 +620,7 @@ function setupEvents() {
   el.provider.addEventListener('change', (event) => { selectProvider(event.target.value); notifyBoardSettings() }); el.key.addEventListener('input', () => { settings = { ...settings, apiKey: el.key.value }; models = []; showModels(''); persist(); notifyBoardSettings() }); el.toggleKey.addEventListener('click', () => { const visible = el.key.type === 'text'; el.key.type = visible ? 'password' : 'text'; el.toggleKey.textContent = visible ? '顯示' : '隱藏' }); el.clearKey.addEventListener('click', () => { clearStoredKey(settings.provider); settings = { ...settings, apiKey: '', rememberKey: false }; el.key.value = ''; el.remember.checked = false; persist(); notifyBoardSettings(); showModels('已清除目前 Provider 的 API Key。') }); el.remember.addEventListener('change', () => { settings = { ...settings, rememberKey: el.remember.checked }; persist() }); el.base.addEventListener('change', () => { settings = { ...settings, baseUrl: el.base.value.trim() }; persist() }); el.model.addEventListener('input', () => { settings = { ...settings, modelId: el.model.value.trim() }; persist(); notifyBoardSettings() }); el.reasoning.addEventListener('change', () => { settings = { ...settings, reasoningEffort: el.reasoning.value }; persist() }); el.testProvider.addEventListener('click', testProvider); el.testConnection.addEventListener('click', testConnection)
   el.language.addEventListener('change', () => { settings = { ...settings, language: el.language.value, voiceName: '' }; persist(); populateVoices() }); el.voice.addEventListener('change', () => { settings = { ...settings, voiceName: el.voice.value }; persist() }); el.rate.addEventListener('input', () => { settings = { ...settings, rate: Number(el.rate.value) }; el.rateValue.value = el.rate.value; persist() }); el.mode.addEventListener('change', () => { settings = { ...settings, mode: el.mode.value }; avatar.setVariant(settings.mode); persist() }); el.character.addEventListener('change', () => { settings = { ...settings, character: el.character.value }; avatar.setCharacter(settings.character); persist() })
   el.start.addEventListener('click', primaryAction); el.stop.addEventListener('click', stopAll); el.stopSpeaking.addEventListener('click', () => { stopInterruptMonitoring(); speaker.stop(); state.set(STATES.AWAIT_TAP, '朗讀已停止；按「重新朗讀」或開始說話繼續。') }); el.replay.addEventListener('click', replayLastReply); el.retry.addEventListener('click', retry); el.clearConversation.addEventListener('click', clearConversation); el.menuClearConversation.addEventListener('click', clearConversation); el.sendManual.addEventListener('click', () => { const value = el.manual.value.trim(); if (value) { if (state.state === STATES.SPEAKING) { stopInterruptMonitoring(); speaker.stop() }; primeSpeechSynthesis(settings.language); populateVoices(); state.beginSession(); submitText(value, state.session, state.nextTurn()) } }); el.manual.addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') el.sendManual.click() })
-  el.consentAccept.addEventListener('click', () => { saveConsent(); consentNeeded = false; el.consent.hidden = true; beginListening(false) }); window.addEventListener('keydown', handleKeyboard); window.speechSynthesis?.addEventListener?.('voiceschanged', populateVoices); document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' && (state.state === STATES.LISTENING || state.state === STATES.SPEAKING || state.state === STATES.THINKING)) stopAll() })
+  el.consentAccept.addEventListener('click', () => { saveConsent(); consentNeeded = false; el.consent.hidden = true; beginListening(false) }); window.addEventListener('keydown', handleKeyboard); window.speechSynthesis?.addEventListener?.('voiceschanged', populateVoices); document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' && (state.state === STATES.LISTENING || state.state === STATES.THINKING || (state.state === STATES.SPEAKING && (!boardWindow || boardWindow.closed)))) stopAll(); else if (document.visibilityState === 'visible' && pendingBoardFollowUp && state.state !== STATES.SPEAKING) runPendingBoardFollowUp() })
 }
 
 document.body.classList.add('minimal-mode')

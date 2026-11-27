@@ -1231,6 +1231,25 @@
         setAnalysisPending(false);
         setAnalysisResult(message.text || "模型沒有回傳分析內容。");
         showStatus("AI 白板分析完成。");
+      } else if (message.type === "socrates.board.followup-queued") {
+        setAnalysisPending(false);
+        setAnalysisResult(message.message || "白板分析完成，等待目前語音朗讀結束…", "pending");
+        showStatus("已排入語音回覆。");
+      } else if (message.type === "socrates.board.followup-started") {
+        setAnalysisPending(false);
+        setAnalysisResult("正在根據白板分析產生語音回覆…", "pending");
+      } else if (message.type === "socrates.board.followup-waiting-visibility") {
+        setAnalysisPending(false);
+        setAnalysisResult(message.message || "請切回主頁，才會開始朗讀白板回覆。", "pending");
+        showStatus("請切回主頁播放回覆。");
+      } else if (message.type === "socrates.board.followup-result") {
+        setAnalysisPending(false);
+        setAnalysisResult(message.text || "語音回覆已開始。", "pending");
+        showStatus("主頁正在朗讀白板回覆。");
+      } else if (message.type === "socrates.board.followup-error") {
+        setAnalysisPending(false);
+        setAnalysisResult(message.error || "無法產生白板語音回覆。", "error");
+        showStatus("白板語音回覆失敗。");
       } else if (message.type === "socrates.board.analysis-error") {
         setAnalysisPending(false);
         setAnalysisResult(message.error || "白板分析失敗。", "error");
