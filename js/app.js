@@ -1,5 +1,5 @@
 import { createAvatar } from './avatar.js'
-import { defaultModel, generateReply, listModels, providerLabel } from './gemini-client.js'
+import { defaultModel, generateReply, generateVisionReply, listModels, providerLabel } from './gemini-client.js'
 import { PROVIDERS, clearStoredKey, hasConsent, loadSettings, providerFor, saveConsent, saveSettings, storedApiKey } from './settings.js'
 import { ConversationState, STATES } from './state-machine.js'
 import { createRecognition, recognitionSupported } from './speech-recognition.js'
@@ -8,7 +8,7 @@ import { createAvatarPlayer } from '../avatar/avatar-player.js'
 
 const $ = (id) => document.getElementById(id)
 const el = {
-  settingsToggle: $('settings-toggle'), settingsPanel: $('settings-panel'), settingsClose: $('settings-close'), menuToggle: $('menu-toggle'), menu: $('quick-menu'), menuClose: $('menu-close'), menuClearConversation: $('menu-clear-conversation'), provider: $('provider-select'), key: $('api-key'), toggleKey: $('toggle-key'), clearKey: $('clear-key'), remember: $('remember-key'), base: $('base-url'), model: $('model-id'), reasoning: $('reasoning-effort'), providerHint: $('provider-hint'), keyHint: $('key-hint'), testProvider: $('test-provider'), testConnection: $('test-connection'), modelResults: $('model-results'),
+  boardToggle: $('board-toggle'), settingsToggle: $('settings-toggle'), settingsPanel: $('settings-panel'), settingsClose: $('settings-close'), menuToggle: $('menu-toggle'), menu: $('quick-menu'), menuClose: $('menu-close'), menuClearConversation: $('menu-clear-conversation'), provider: $('provider-select'), key: $('api-key'), toggleKey: $('toggle-key'), clearKey: $('clear-key'), remember: $('remember-key'), base: $('base-url'), model: $('model-id'), reasoning: $('reasoning-effort'), providerHint: $('provider-hint'), keyHint: $('key-hint'), testProvider: $('test-provider'), testConnection: $('test-connection'), modelResults: $('model-results'),
   avatarStage: $('avatar-stage'), avatarImage: $('avatar-image'), avatarCaption: $('avatar-caption'), statusDot: $('status-dot'), statusLabel: $('status-label'), statusDetail: $('status-detail'), interruptHint: $('interrupt-hint'), interimLabel: $('interim-label'), interim: $('interim-text'), manual: $('manual-input'), sendManual: $('send-manual'), conversation: $('conversation-list'), start: $('start-button'), startLabel: $('start-label'), stop: $('stop-button'), stopSpeaking: $('stop-speaking'), replay: $('replay-speaking'), retry: $('retry-button'), clearConversation: $('clear-conversation'), language: $('language'), voice: $('voice-select'), rate: $('speech-rate'), mode: $('conversation-mode'), character: $('avatar-character'), rateValue: $('rate-value'), consent: $('consent'), consentAccept: $('consent-accept'),
 }
 
@@ -38,7 +38,11 @@ let interruptListening = false
 let interruptContext = null
 let activeSpeakingChunk = ''
 let activeSpeakingText = ''
+let boardWindow = null
+let boardAnalysisAbort = null
+let boardAnalysisRequestId = ''
 const MAX_INPUT_LENGTH = 2000
+const WHITEBOARD_MODEL_ID = 'gemma-4-26b-a4b-it'
 const INTERRUPT_CONFIRM_DELAY = 420
 const INTERRUPT_FALLBACK_DELAY = 700
 const INTERRUPT_RESTART_DELAY = 120
@@ -63,6 +67,78 @@ const state = new ConversationState((next, detail) => {
 })
 
 function config() { return { provider: settings.provider, apiKey: settings.apiKey, baseUrl: settings.baseUrl, modelId: settings.modelId, reasoningEffort: settings.reasoningEffort } }
+
+const messageOrigin = window.location.origin === 'null' ? '*' : window.location.origin
+
+function postBoardMessage(message) {
+  if (!boardWindow || boardWindow.closed) return false
+  boardWindow.postMessage(message, messageOrigin)
+  return true
+}
+
+function notifyBoardSettings() {
+  postBoardMessage({ type: 'socrates.board.ready-ack', modelId: settings.modelId, provider: settings.provider, hasApiKey: Boolean(settings.apiKey.trim()), analysisSupported: settings.provider === 'cgu' && settings.modelId.toLowerCase() === WHITEBOARD_MODEL_ID })
+}
+
+function isBoardMessage(event) {
+  if (!event.data || typeof event.data.type !== 'string') return false
+  if (!event.data.type.startsWith('socrates.board.')) return false
+  if (!boardWindow || event.source !== boardWindow) return false
+  return window.location.origin === 'null' || event.origin === window.location.origin
+}
+
+function openBoard() {
+  const opened = window.open('./board.html', 'socrates-board')
+  if (!opened) {
+    showModels('白板分頁無法開啟；請允許此網站開啟新分頁。')
+    return
+  }
+  boardWindow = opened
+  opened.focus?.()
+}
+
+function handleBoardMessage(event) {
+  if (!isBoardMessage(event)) return
+  const message = event.data
+  if (message.type === 'socrates.board.ready') {
+    boardWindow = event.source
+    notifyBoardSettings()
+    return
+  }
+  if (message.type !== 'socrates.board.analysis-request') return
+
+  const requestId = String(message.requestId || '')
+  if (!requestId) return
+  boardAnalysisAbort?.abort()
+  boardAnalysisRequestId = requestId
+  if (!settings.apiKey.trim()) {
+    postBoardMessage({ type: 'socrates.board.analysis-error', requestId, error: '請先回到主頁設定 API Key，再送出白板分析。' })
+    return
+  }
+  if (settings.provider !== 'cgu' || settings.modelId.toLowerCase() !== WHITEBOARD_MODEL_ID) {
+    postBoardMessage({ type: 'socrates.board.analysis-error', requestId, error: `白板分析目前需要 CGU 的模型 ${WHITEBOARD_MODEL_ID}。請回到主頁設定 Provider 與模型 ID。` })
+    return
+  }
+
+  const controller = new AbortController()
+  boardAnalysisAbort = controller
+  postBoardMessage({ type: 'socrates.board.analysis-started', requestId, modelId: settings.modelId })
+  generateVisionReply(config(), {
+    image: message.image,
+    metadata: message.metadata || null,
+    prompt: typeof message.prompt === 'string' ? message.prompt : '',
+    language: settings.language,
+    signal: controller.signal,
+  }).then((reply) => {
+    if (controller.signal.aborted || boardAnalysisRequestId !== requestId) return
+    postBoardMessage({ type: 'socrates.board.analysis-result', requestId, text: reply, modelId: settings.modelId })
+  }).catch((error) => {
+    if (controller.signal.aborted || boardAnalysisRequestId !== requestId) return
+    postBoardMessage({ type: 'socrates.board.analysis-error', requestId, error: error instanceof Error ? error.message : '白板分析失敗。' })
+  }).finally(() => {
+    if (boardAnalysisRequestId === requestId) boardAnalysisAbort = null
+  })
+}
 
 function persist() { saveSettings(settings) }
 
@@ -467,8 +543,8 @@ function handleKeyboard(event) {
 }
 
 function setupEvents() {
-  el.settingsToggle.addEventListener('click', () => el.settingsPanel.hidden ? openSettings() : closeSettings()); el.settingsClose.addEventListener('click', closeSettings); el.menuToggle.addEventListener('click', () => el.menu.hidden ? openMenu() : closeMenu()); el.menuClose.addEventListener('click', closeMenu)
-  el.provider.addEventListener('change', (event) => selectProvider(event.target.value)); el.key.addEventListener('input', () => { settings = { ...settings, apiKey: el.key.value }; models = []; showModels(''); persist() }); el.toggleKey.addEventListener('click', () => { const visible = el.key.type === 'text'; el.key.type = visible ? 'password' : 'text'; el.toggleKey.textContent = visible ? '顯示' : '隱藏' }); el.clearKey.addEventListener('click', () => { clearStoredKey(settings.provider); settings = { ...settings, apiKey: '', rememberKey: false }; el.key.value = ''; el.remember.checked = false; persist(); showModels('已清除目前 Provider 的 API Key。') }); el.remember.addEventListener('change', () => { settings = { ...settings, rememberKey: el.remember.checked }; persist() }); el.base.addEventListener('change', () => { settings = { ...settings, baseUrl: el.base.value.trim() }; persist() }); el.model.addEventListener('input', () => { settings = { ...settings, modelId: el.model.value.trim() }; persist() }); el.reasoning.addEventListener('change', () => { settings = { ...settings, reasoningEffort: el.reasoning.value }; persist() }); el.testProvider.addEventListener('click', testProvider); el.testConnection.addEventListener('click', testConnection)
+  el.boardToggle.addEventListener('click', openBoard); window.addEventListener('message', handleBoardMessage); el.settingsToggle.addEventListener('click', () => el.settingsPanel.hidden ? openSettings() : closeSettings()); el.settingsClose.addEventListener('click', closeSettings); el.menuToggle.addEventListener('click', () => el.menu.hidden ? openMenu() : closeMenu()); el.menuClose.addEventListener('click', closeMenu)
+  el.provider.addEventListener('change', (event) => { selectProvider(event.target.value); notifyBoardSettings() }); el.key.addEventListener('input', () => { settings = { ...settings, apiKey: el.key.value }; models = []; showModels(''); persist(); notifyBoardSettings() }); el.toggleKey.addEventListener('click', () => { const visible = el.key.type === 'text'; el.key.type = visible ? 'password' : 'text'; el.toggleKey.textContent = visible ? '顯示' : '隱藏' }); el.clearKey.addEventListener('click', () => { clearStoredKey(settings.provider); settings = { ...settings, apiKey: '', rememberKey: false }; el.key.value = ''; el.remember.checked = false; persist(); notifyBoardSettings(); showModels('已清除目前 Provider 的 API Key。') }); el.remember.addEventListener('change', () => { settings = { ...settings, rememberKey: el.remember.checked }; persist() }); el.base.addEventListener('change', () => { settings = { ...settings, baseUrl: el.base.value.trim() }; persist() }); el.model.addEventListener('input', () => { settings = { ...settings, modelId: el.model.value.trim() }; persist(); notifyBoardSettings() }); el.reasoning.addEventListener('change', () => { settings = { ...settings, reasoningEffort: el.reasoning.value }; persist() }); el.testProvider.addEventListener('click', testProvider); el.testConnection.addEventListener('click', testConnection)
   el.language.addEventListener('change', () => { settings = { ...settings, language: el.language.value, voiceName: '' }; persist(); populateVoices() }); el.voice.addEventListener('change', () => { settings = { ...settings, voiceName: el.voice.value }; persist() }); el.rate.addEventListener('input', () => { settings = { ...settings, rate: Number(el.rate.value) }; el.rateValue.value = el.rate.value; persist() }); el.mode.addEventListener('change', () => { settings = { ...settings, mode: el.mode.value }; avatar.setVariant(settings.mode); persist() }); el.character.addEventListener('change', () => { settings = { ...settings, character: el.character.value }; avatar.setCharacter(settings.character); persist() })
   el.start.addEventListener('click', primaryAction); el.stop.addEventListener('click', stopAll); el.stopSpeaking.addEventListener('click', () => { stopInterruptMonitoring(); speaker.stop(); state.set(STATES.AWAIT_TAP, '朗讀已停止；按「重新朗讀」或開始說話繼續。') }); el.replay.addEventListener('click', replayLastReply); el.retry.addEventListener('click', retry); el.clearConversation.addEventListener('click', clearConversation); el.menuClearConversation.addEventListener('click', clearConversation); el.sendManual.addEventListener('click', () => { const value = el.manual.value.trim(); if (value) { if (state.state === STATES.SPEAKING) { stopInterruptMonitoring(); speaker.stop() }; primeSpeechSynthesis(settings.language); populateVoices(); state.beginSession(); submitText(value, state.session, state.nextTurn()) } }); el.manual.addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') el.sendManual.click() })
   el.consentAccept.addEventListener('click', () => { saveConsent(); consentNeeded = false; el.consent.hidden = true; beginListening(false) }); window.addEventListener('keydown', handleKeyboard); window.speechSynthesis?.addEventListener?.('voiceschanged', populateVoices); document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' && (state.state === STATES.LISTENING || state.state === STATES.SPEAKING || state.state === STATES.THINKING)) stopAll() })

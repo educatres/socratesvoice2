@@ -7,7 +7,7 @@ export const PROVIDERS = [
 
 export const DEFAULTS = {
   google: 'gemini-flash-lite-latest',
-  cgu: 'gpt-oss:20b',
+  cgu: 'gemma-4-26b-a4b-it',
 }
 
 const CONFIG_KEY = 'socrates-voice.config.v1'

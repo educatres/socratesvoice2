@@ -1,6 +1,7 @@
 import { DEFAULTS, PROVIDERS, providerFor } from './settings.js'
 
 const DEFAULT_SYSTEM = '你是一位蘇格拉底式 AI 家教。以使用者選定的語言回覆，預設使用台灣繁體中文。透過引導式問題幫助使用者釐清概念、假設、證據及推理，不急於提供完整答案。每次先簡短回應使用者的想法，再提出一個清楚且具體的問題。語氣自然，適合口語朗讀，每次原則上 50 至 150 個中文字，避免 Markdown、網址及冗長條列。若使用者要求直接解釋，應提供適當說明，不必強制反問。不確定時明確承認，不捏造資訊。'
+const VISION_SYSTEM = '你是一位協助老師閱讀學生白板的 AI。你會分析白板截圖中的手寫文字、公式、圖形、箭頭、圈選與便條貼。請只根據看得見的內容回答，不要臆測看不清楚的字；看不清楚時明確標記不確定。以台灣繁體中文回覆，先給摘要，再列出辨識到的內容、可能的推理或錯誤、以及一個適合下一步教學的建議。'
 const CGU_ALLOWED_MODEL_IDS = ['gemma-4-26b-a4b-it', 'gpt-oss:20b', 'gpt-oss-120b']
 
 function cleanBaseUrl(url) { return String(url || '').trim().replace(/\/+$/, '') }
@@ -68,6 +69,41 @@ function conversationBody(config, messages, system) {
   return { url: `${base}/chat/completions`, init: { method: 'POST', headers: authHeaders(config.apiKey), body: JSON.stringify({ model: config.modelId, messages: all, temperature: 0.6, max_tokens: 512 }) }, native: false }
 }
 
+function extractResponseText(body) {
+  if (typeof body?.output_text === 'string') return body.output_text
+  if (Array.isArray(body?.output)) return body.output.flatMap((item) => item.content || []).map((part) => part.text || '').join('')
+  const content = body?.choices?.[0]?.message?.content
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) return content.map((part) => typeof part === 'string' ? part : part?.text || '').join('')
+  return ''
+}
+
+function imageToDataUrl(image) {
+  if (typeof image === 'string') {
+    if (!/^data:image\//i.test(image)) throw new Error('白板圖片格式無效。')
+    return Promise.resolve(image)
+  }
+  if (!(image instanceof Blob)) throw new Error('找不到白板圖片。')
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.addEventListener('load', () => resolve(String(reader.result || '')))
+    reader.addEventListener('error', () => reject(new Error('無法讀取白板圖片。')))
+    reader.readAsDataURL(image)
+  })
+}
+
+function visionMessages(imageDataUrl, prompt, metadata, language) {
+  const languageRule = language === 'en-US' ? '使用英文回覆。' : '使用台灣繁體中文回覆。'
+  const metadataText = metadata ? `\n白板輔助資料（只作為位置與物件類型參考，影像內容優先）：${JSON.stringify(metadata)}` : ''
+  return [
+    { role: 'system', content: `${VISION_SYSTEM}\n${languageRule}` },
+    { role: 'user', content: [
+      { type: 'text', text: `${prompt || '請分析這張白板，整理目前的想法、步驟與可能需要釐清的地方。'}${metadataText}` },
+      { type: 'image_url', image_url: { url: imageDataUrl } },
+    ] },
+  ]
+}
+
 export async function generateReply(config, messages, { language = 'zh-TW', mode = 'socratic', signal } = {}) {
   if (!config.apiKey.trim()) throw new Error('請先輸入 API Key。')
   if (!config.modelId.trim()) throw new Error('請先設定模型 ID。')
@@ -76,11 +112,37 @@ export async function generateReply(config, messages, { language = 'zh-TW', mode
   const system = `${DEFAULT_SYSTEM}\n${languageRule}\n${modeRule}`
   const request = conversationBody(config, messages, system)
   const body = await requestJson(request.url, request.init, { signal })
-  const text = request.native ? (body.candidates?.[0]?.content?.parts || []).map((part) => part.text || '').join('') : request.responses ? (typeof body.output_text === 'string' ? body.output_text : (body.output || []).flatMap((item) => item.content || []).map((part) => part.text || '').join('')) : body.choices?.[0]?.message?.content || ''
+  const text = request.native ? (body.candidates?.[0]?.content?.parts || []).map((part) => part.text || '').join('') : extractResponseText(body)
   if (!text.trim()) {
     const reason = body.candidates?.[0]?.finishReason
     throw new Error(reason ? `模型沒有產生可朗讀的文字（${reason}）。` : '模型已回應，但沒有可讀取的文字內容。')
   }
+  return text.trim()
+}
+
+export async function generateVisionReply(config, { image, prompt = '', metadata = null, language = 'zh-TW', signal } = {}) {
+  if (!config.apiKey.trim()) throw new Error('請先輸入 API Key。')
+  if (!config.modelId.trim()) throw new Error('請先設定模型 ID。')
+  if (config.provider === 'google' && googleNative(cleanBaseUrl(config.baseUrl || providerFor(config.provider).defaultBaseUrl))) {
+    throw new Error('目前白板影像分析尚未支援 Google 原生 endpoint，請使用 CGU 的 Gemma 模型。')
+  }
+
+  const imageDataUrl = await imageToDataUrl(image)
+  const base = cleanBaseUrl(config.baseUrl || providerFor(config.provider).defaultBaseUrl)
+  const messages = visionMessages(imageDataUrl, prompt, metadata, language)
+  const body = {
+    model: config.modelId,
+    messages,
+    temperature: 0.3,
+    max_tokens: 900,
+  }
+  const response = await requestJson(`${base}/chat/completions`, {
+    method: 'POST',
+    headers: authHeaders(config.apiKey),
+    body: JSON.stringify(body),
+  }, { signal })
+  const text = extractResponseText(response)
+  if (!text.trim()) throw new Error('模型已回應，但沒有可讀取的白板分析內容。')
   return text.trim()
 }
 

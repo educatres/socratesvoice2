@@ -18,6 +18,8 @@
 - API 請求 45 秒逾時、AbortController 取消、429／401／403／404／5xx／CORS 可理解錯誤。
 - iOS Safari 朗讀預熱：開始說話／送出文字時先以無聲 utterance 解鎖 speech queue；若自動朗讀被瀏覽器攔截，可點「重新朗讀」以使用者手勢再次觸發。
 - AI 回覆下方提供「朗讀這段」，直接呼叫 iPhone Safari 的 `window.speechSynthesis`／`SpeechSynthesisUtterance`，不使用外部 TTS API。
+- 獨立互動白板分頁：可使用筆刷、形狀、便條貼、縮放與平移，按「✦ AI 分析」後擷取目前畫面交給 CGU Gemma 判讀。
+- 白板以 `postMessage` 與主頁溝通；API Key 留在主頁的工作階段，不放入白板 URL 或白板資料。
 - 最近 10 輪對話（最多 20 則訊息）；蘇格拉底模式及一般對話模式。
 - API Key 預設只在記憶體；只有使用者勾選保存時才寫入 `sessionStorage`，永不使用 `localStorage` 保存 Key。其他 UI 設定可保存在 localStorage。
 - 首次使用的語音／資料外送告知；頁面離開前景會停止收音、朗讀與模型請求。
@@ -52,13 +54,22 @@ npm test
 
 Google AI Studio 預設使用 `gemini-flash-lite-latest`。原生 Google endpoint 使用 `x-goog-api-key` header；OpenAI 相容 endpoint 與其他 Provider 使用 `Authorization: Bearer`。瀏覽器是否允許某個自訂 endpoint 的 CORS，取決於該服務本身。CGU 的 Luna 模型依參考專案走 `/responses`，其他 CGU 模型走 `/chat/completions`。
 
+### 白板分析
+
+1. 在主頁右上角點擊白板圖示，開啟新的 `board.html` 分頁。
+2. 先在主頁設定 CGU API Key；CGU 預設模型為 `gemma-4-26b-a4b-it`。
+3. 在白板完成書寫後，點擊工具列的「✦ AI 分析」。
+4. 白板只會在按鈕被點擊時擷取目前可視畫面；分析結果會顯示在白板右側面板。
+
+白板影像分析使用 OpenAI 相容的多模態 `image_url` 訊息格式。CGU endpoint 與 `gemma-4-26b-a4b-it` 是否開放影像輸入、圖片大小限制及 CORS，仍需依實際服務契約確認。
+
 ## GitHub Pages
 
-每次推送至 `main` 分支時，GitHub Actions 會執行 `npm run build`，再以 Pages artifact 部署 `dist/`。所有 CSS、JS 與連結採相對路徑，適用 repository 子路徑。請勿提交真實 API Key。
+每次推送至 `main` 分支時，GitHub Actions 會執行 `npm run build`，再以 Pages artifact 部署 `dist/`。建置流程會同時複製 `index.html` 與 `board.html`。所有 CSS、JS 與連結採相對路徑，適用 repository 子路徑。請勿提交真實 API Key。
 
 ## 隱私與限制
 
-純前端無法完全保護瀏覽器中的秘密；請替 API Key 設定來源限制、配額與費用監控。語音辨識可能由 Apple／瀏覽器遠端服務處理；對話文字會送往你選定的模型服務。本專案不主動錄音、不使用追蹤器、不把 Key 寫入 URL、console、錯誤訊息或匯出資料。
+純前端無法完全保護瀏覽器中的秘密；請替 API Key 設定來源限制、配額與費用監控。語音辨識可能由 Apple／瀏覽器遠端服務處理；對話文字與使用者按下分析時的白板影像會送往你選定的模型服務。本專案不主動錄音、不使用追蹤器、不把 Key 寫入 URL、console、錯誤訊息或匯出資料。
 
 iOS/macOS Safari 的麥克風權限、自動續聽、TTS voices、背景／鎖屏行為必須在實機驗證。朗讀期間的人聲打斷會以 `speechstart`、interim transcript 與朗讀文字相似度降低喇叭回音誤判，但不是完整的音訊回音消除；空白鍵是可靠的手動後備操作。規格要求的 10 輪連續對話、實際 Gemini 配額及各 Provider CORS 未在此環境宣稱已通過；若 Safari 拒絕自動重啟，介面會切換為「點一下繼續」。
 
