@@ -27,7 +27,7 @@ export async function requestJson(url, init, { signal, timeoutMs = 45000 } = {})
   const abort = () => controller.abort()
   signal?.addEventListener('abort', abort, { once: true })
   try {
-    const response = await fetch(url, { ...init, signal: controller.signal })
+    const response = await fetch(url, { ...init, signal: controller.signal, mode: 'cors', credentials: 'omit' })
     const text = await response.text()
     let body = {}
     try { body = text ? JSON.parse(text) : {} } catch { body = { raw: text } }
@@ -134,7 +134,7 @@ export async function generateVisionReply(config, { image, prompt = '', metadata
     model: config.modelId,
     messages,
     temperature: 0.3,
-    max_tokens: 900,
+    max_completion_tokens: 900,
   }
   const response = await requestJson(`${base}/chat/completions`, {
     method: 'POST',
