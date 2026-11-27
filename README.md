@@ -2,6 +2,10 @@
 
 手機優先的純前端語音對話網站。使用者在瀏覽器輸入自己的 API Key，透過 Web Speech API 辨識語音、以 Google Gemini 或相容 Provider 產生回覆，再使用瀏覽器內建朗讀。
 
+雙螢幕白板課堂的產品與系統架構討論稿請見：[Socrates Voice AI｜雙螢幕互動白板課堂規劃書](./Socrates_Voice_AI_雙螢幕白板規劃書.md)。
+
+線上試用：[GitHub Pages](https://educatres.github.io/socratesvoice2/)。
+
 ## 目前功能
 
 - 半雙工狀態：待命、聆聽、思考、說話、手動續聽與錯誤復原。
@@ -49,7 +53,7 @@ Google AI Studio 預設使用 `gemini-flash-lite-latest`。原生 Google endpoin
 
 ## GitHub Pages
 
-將此資料夾提交至 repository 的 `main` 分支，Settings → Pages → Deploy from a branch → `main`／`root`。所有 CSS、JS 與連結採相對路徑，適用 repository 子路徑。請勿提交真實 API Key。
+每次推送至 `main` 分支時，GitHub Actions 會執行 `npm run build`，再以 Pages artifact 部署 `dist/`。所有 CSS、JS 與連結採相對路徑，適用 repository 子路徑。請勿提交真實 API Key。
 
 ## 隱私與限制
 
