@@ -96,6 +96,8 @@ export function createLessonSession(files = []) {
     pages: files.flatMap((file) => file.pages.map((page) => ({ ...page, fileId: file.id, fileName: file.name }))),
     chunks: files.flatMap((file) => file.chunks),
     topics: [],
+    teacherGuides: [],
+    teacherGuideCustom: '',
     turns: [],
     status: 'ready',
     evaluation: null,

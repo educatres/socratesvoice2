@@ -493,6 +493,33 @@
     .lesson-actions .danger { border-color: rgba(180, 35, 24, 0.28); }
     .lesson-empty { margin: 8px 0 0; color: var(--muted); font-size: .82rem; }
 
+    .teacher-guide-panel {
+      position: fixed;
+      top: max(78px, calc(env(safe-area-inset-top) + 66px));
+      right: max(14px, env(safe-area-inset-right));
+      z-index: 17;
+      width: min(480px, calc(100vw - 28px));
+      max-height: min(78vh, 700px);
+      overflow: auto;
+      padding: 16px;
+      border: 1px solid rgba(126, 34, 150, 0.28);
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.98);
+      box-shadow: 0 18px 48px rgba(33, 44, 62, 0.28);
+    }
+
+    .teacher-guide-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+    .teacher-guide-heading strong { display: block; color: var(--ink); font-size: 1.05rem; }
+    .teacher-guide-heading small { display: block; margin-top: 3px; color: var(--muted); font-size: .75rem; line-height: 1.4; }
+    .teacher-guide-close { min-width: 32px; width: 32px; height: 32px; padding: 0; font-size: 20px; }
+    .teacher-guide-options { display: grid; gap: 8px; margin-top: 12px; }
+    .teacher-guide-option { display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px; border: 1px solid rgba(38, 56, 79, 0.14); border-radius: 8px; background: #fbfdfd; color: var(--ink); line-height: 1.45; }
+    .teacher-guide-option input { margin-top: 3px; accent-color: #7e22ce; }
+    #teacherGuideCustom { display: block; width: 100%; min-height: 80px; margin-top: 12px; padding: 8px 10px; border: 1px solid rgba(38, 56, 79, 0.16); border-radius: 8px; color: var(--ink); background: #fff; font: inherit; resize: vertical; }
+    #teacherGuideCustom:focus { outline: 2px solid rgba(126, 34, 150, 0.2); border-color: #7e22ce; }
+    .teacher-guide-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+    .teacher-guide-preview { margin: 12px 0 0; padding: 10px; border-radius: 8px; color: #4c1d95; background: #faf5ff; font-size: .8rem; line-height: 1.5; white-space: pre-wrap; }
+
     #questionLayer {
       position: fixed;
       top: max(78px, calc(env(safe-area-inset-top) + 66px));
@@ -593,6 +620,14 @@
         max-height: 76vh;
       }
 
+      .teacher-guide-panel {
+        top: max(10px, env(safe-area-inset-top));
+        right: max(10px, env(safe-area-inset-right));
+        left: max(10px, env(safe-area-inset-left));
+        width: auto;
+        max-height: 76vh;
+      }
+
       .search-hint {
         top: max(8px, env(safe-area-inset-top));
       }
@@ -650,6 +685,7 @@
         <button class="analyze-button" id="analyzeBtn" type="button" title="送出目前白板畫面給 AI 分析" aria-label="送出目前白板畫面給 AI 分析">✦ AI 分析</button>
         <button class="analyze-button" id="searchBtn" type="button" title="搜尋網路並由 AI 整理" aria-label="搜尋網路並由 AI 整理">⌕ 網路搜尋</button>
         <button class="analyze-button" id="lessonBtn" type="button" title="上傳課程講義並開始蘇格拉底討論" aria-label="上傳課程講義並開始蘇格拉底討論">▤ 課程講義</button>
+        <button class="analyze-button" id="teacherGuideBtn" type="button" title="設定教師提問指引" aria-label="設定教師提問指引">☷ 教師指引</button>
       </div>
 
       <div class="tool-group" aria-label="白板模式">
@@ -707,6 +743,24 @@
       <h3 class="lesson-section-title">結束評量</h3>
       <div class="lesson-evaluation" id="lessonEvaluation"><p class="lesson-empty">討論結束後顯示各主題完整度。</p></div>
     </section>
+    <section class="teacher-guide-panel" id="teacherGuidePanel" aria-label="教師提問指引" hidden>
+      <div class="teacher-guide-heading">
+        <div>
+          <strong>教師指引</strong>
+          <small>這些內容會作為教材討論的 system prompt，影響主題整理與後續提問風格。</small>
+        </div>
+        <button class="teacher-guide-close" id="teacherGuideClose" type="button" title="關閉教師指引" aria-label="關閉教師指引">×</button>
+      </div>
+      <div class="teacher-guide-options">
+        <label class="teacher-guide-option"><input type="checkbox" data-guide="減少記憶性的專有名詞，偏向概念提問。">減少記憶性的專有名詞，偏向概念提問。</label>
+        <label class="teacher-guide-option"><input type="checkbox" data-guide="著重問題的本質，先釐清核心定義與假設。">著重問題的本質，先釐清核心定義與假設。</label>
+        <label class="teacher-guide-option"><input type="checkbox" data-guide="允許有時候先給出一些答案或提示，不要每一次只有問題。">允許有時候先給出一些答案或提示，不要每一次只有問題。</label>
+        <label class="teacher-guide-option"><input type="checkbox" data-guide="著重不同方案、觀點或策略之間的取捨探討。">著重不同方案、觀點或策略之間的取捨探討。</label>
+      </div>
+      <textarea id="teacherGuideCustom" maxlength="1200" placeholder="其他教師指引，例如：先要求學生說出證據，再討論結論。"></textarea>
+      <p class="teacher-guide-preview" id="teacherGuidePreview">尚未設定額外指引；將使用預設蘇格拉底模式。</p>
+      <div class="teacher-guide-actions"><button class="analyze-button" id="teacherGuideSaveBtn" type="button">儲存教師指引</button></div>
+    </section>
     <section id="questionLayer" aria-label="AI 引導問題" aria-live="polite" hidden>
       <div class="question-layer-heading">
         <span class="question-layer-label">AI 的問題</span>
@@ -763,6 +817,12 @@
     const lessonClearBtn = document.getElementById("lessonClearBtn");
     const lessonTopics = document.getElementById("lessonTopics");
     const lessonEvaluation = document.getElementById("lessonEvaluation");
+    const teacherGuideBtn = document.getElementById("teacherGuideBtn");
+    const teacherGuidePanel = document.getElementById("teacherGuidePanel");
+    const teacherGuideClose = document.getElementById("teacherGuideClose");
+    const teacherGuideCustom = document.getElementById("teacherGuideCustom");
+    const teacherGuidePreview = document.getElementById("teacherGuidePreview");
+    const teacherGuideSaveBtn = document.getElementById("teacherGuideSaveBtn");
     const questionLayer = document.getElementById("questionLayer");
     const questionLayerText = document.getElementById("questionLayerText");
     const questionLayerClose = document.getElementById("questionLayerClose");
@@ -1423,6 +1483,7 @@
     let lessonSession = null;
     let lessonPending = false;
     let lessonRequestId = "";
+    const TEACHER_GUIDE_DRAFT_KEY = "socrates.lesson.teacher-guide.draft.v1";
 
     const lessonApiPromise = import("./js/lesson.js").then((api) => {
       lessonApi = api;
@@ -1446,6 +1507,17 @@
       return `${(size / 1024 / 1024).toFixed(1)} MB`;
     }
 
+    function loadTeacherGuideDraft() {
+      try {
+        const value = JSON.parse(window.localStorage.getItem(TEACHER_GUIDE_DRAFT_KEY) || "null");
+        return value && Array.isArray(value.teacherGuides) ? value : { teacherGuides: [], teacherGuideCustom: "" };
+      } catch { return { teacherGuides: [], teacherGuideCustom: "" }; }
+    }
+
+    function saveTeacherGuideDraft(teacherGuides, teacherGuideCustom) {
+      try { window.localStorage.setItem(TEACHER_GUIDE_DRAFT_KEY, JSON.stringify({ teacherGuides, teacherGuideCustom })); } catch { /* ignore private mode */ }
+    }
+
     function renderLessonSession() {
       if (!lessonSession) {
         lessonFiles.replaceChildren();
@@ -1454,6 +1526,7 @@
         const emptyTopics = document.createElement("p"); emptyTopics.className = "lesson-empty"; emptyTopics.textContent = "上傳講義後由 LLM 決定主題數量。"; lessonTopics.append(emptyTopics);
         const emptyEvaluation = document.createElement("p"); emptyEvaluation.className = "lesson-empty"; emptyEvaluation.textContent = "討論結束後顯示各主題完整度。"; lessonEvaluation.append(emptyEvaluation);
         lessonStartBtn.disabled = true; lessonEndBtn.disabled = true; lessonGenerateBtn.disabled = false;
+        renderTeacherGuide();
         return;
       }
       lessonFiles.replaceChildren();
@@ -1485,6 +1558,32 @@
       lessonStartBtn.disabled = !lessonSession.topics?.length || lessonSession.status === "discussion" || lessonSession.status === "evaluating";
       lessonEndBtn.disabled = lessonSession.status !== "discussion" || lessonPending;
       lessonGenerateBtn.disabled = lessonPending || !lessonSession.files?.length;
+      renderTeacherGuide();
+    }
+
+    function renderTeacherGuide() {
+      const draft = lessonSession || loadTeacherGuideDraft();
+      const selected = new Set(Array.isArray(draft.teacherGuides) ? draft.teacherGuides : []);
+      teacherGuidePanel.querySelectorAll("[data-guide]").forEach((input) => { input.checked = selected.has(input.dataset.guide); });
+      teacherGuideCustom.value = String(draft.teacherGuideCustom || "");
+      updateTeacherGuidePreview();
+    }
+
+    function updateTeacherGuidePreview() {
+      const selected = [...teacherGuidePanel.querySelectorAll("[data-guide]:checked")].map((input) => input.dataset.guide);
+      const lines = [...selected, teacherGuideCustom.value.trim()].filter(Boolean);
+      teacherGuidePreview.textContent = lines.length ? `目前會送入 system prompt：\n${lines.map((line) => `• ${line}`).join("\n")}` : "尚未設定額外指引；將使用預設蘇格拉底模式。";
+    }
+
+    function saveTeacherGuide() {
+      const guides = [...teacherGuidePanel.querySelectorAll("[data-guide]:checked")].map((input) => input.dataset.guide);
+      const custom = teacherGuideCustom.value.trim();
+      saveTeacherGuideDraft(guides, custom);
+      if (lessonSession && lessonApi) lessonSession = lessonApi.saveLessonSession({ ...lessonSession, teacherGuides: guides, teacherGuideCustom: custom });
+      renderTeacherGuide();
+      teacherGuidePanel.hidden = true;
+      setLessonStatus(lessonSession ? "教師指引已保存，下一次主題整理或提問會套用。" : "教師指引範本已保存；上傳講義後會套用。", "");
+      if (lessonSession) sendToParent({ type: "socrates.board.lesson-guide-updated", sessionId: lessonSession.sessionId });
     }
 
     async function handleLessonFiles(event) {
@@ -1495,7 +1594,9 @@
         const api = await lessonApiPromise;
         const parsed = [];
         for (const file of files) parsed.push(await api.extractLessonFile(file));
+        const draft = loadTeacherGuideDraft();
         lessonSession = api.saveLessonSession(api.createLessonSession(parsed));
+        lessonSession = api.saveLessonSession({ ...lessonSession, teacherGuides: draft.teacherGuides, teacherGuideCustom: draft.teacherGuideCustom });
         lessonPending = false; renderLessonSession(); setLessonStatus("講義已讀取，正在整理提問主題…", "pending");
         sendToParent({ type: "socrates.board.lesson-ready", sessionId: lessonSession.sessionId });
       } catch (error) {
@@ -2950,6 +3051,15 @@
     lessonStartBtn.addEventListener("click", startLesson);
     lessonEndBtn.addEventListener("click", endLesson);
     lessonClearBtn.addEventListener("click", clearLesson);
+    teacherGuideBtn.addEventListener("click", () => {
+      teacherGuidePanel.hidden = false;
+      renderTeacherGuide();
+      teacherGuidePanel.querySelector("[data-guide]")?.focus();
+    });
+    teacherGuideClose.addEventListener("click", () => { teacherGuidePanel.hidden = true; });
+    teacherGuideSaveBtn.addEventListener("click", saveTeacherGuide);
+    teacherGuidePanel.addEventListener("change", updateTeacherGuidePreview);
+    teacherGuideCustom.addEventListener("input", updateTeacherGuidePreview);
     questionLayerClose.addEventListener("click", () => {
       questionLayer.hidden = true;
       questionLayerText.textContent = "";
