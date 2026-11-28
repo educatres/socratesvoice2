@@ -436,6 +436,26 @@
     .search-item-points { margin: 0; padding-left: 18px; color: #344158; font-size: .8rem; line-height: 1.45; }
     .search-item-source { color: var(--accent); font-size: .75rem; overflow-wrap: anywhere; }
     .search-item-link { color: var(--accent); font-size: .75rem; overflow-wrap: anywhere; }
+    .search-hint {
+      position: fixed;
+      top: max(74px, calc(env(safe-area-inset-top) + 62px));
+      left: 50%;
+      z-index: 15;
+      max-width: min(560px, calc(100vw - 28px));
+      padding: 10px 16px;
+      border: 1px solid rgba(15, 139, 141, 0.36);
+      border-radius: 999px;
+      color: #fff;
+      background: rgba(15, 139, 141, 0.94);
+      box-shadow: 0 10px 26px rgba(33, 44, 62, 0.22);
+      font-size: .86rem;
+      line-height: 1.35;
+      text-align: center;
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+
+    .search-hint[hidden] { display: none; }
 
     #questionLayer {
       position: fixed;
@@ -529,6 +549,10 @@
         max-height: 72vh;
       }
 
+      .search-hint {
+        top: max(8px, env(safe-area-inset-top));
+      }
+
       #questionLayer {
         top: max(10px, env(safe-area-inset-top));
         right: max(10px, env(safe-area-inset-right));
@@ -589,6 +613,7 @@
     </div>
 
     <div id="status" role="status" aria-live="polite"></div>
+    <div id="searchHint" class="search-hint" role="status" aria-live="polite" hidden></div>
     <section class="analysis-panel" id="analysisPanel" aria-label="AI 白板分析" hidden>
       <div class="analysis-heading">
         <div>
@@ -643,6 +668,7 @@
     const importJsonBtn = document.getElementById("importJsonBtn");
     const importJsonInput = document.getElementById("importJsonInput");
     const statusBox = document.getElementById("status");
+    const searchHint = document.getElementById("searchHint");
     const stickyEditor = document.getElementById("stickyEditor");
     const analyzeBtn = document.getElementById("analyzeBtn");
     const analysisPanel = document.getElementById("analysisPanel");
@@ -1336,6 +1362,11 @@
       searchStatus.className = `search-status ${state}`.trim();
     }
 
+    function setSearchHint(text, visible = true) {
+      searchHint.textContent = text;
+      searchHint.hidden = !visible;
+    }
+
     function renderSearchItems(items) {
       searchItems.replaceChildren();
       searchItemsData = Array.isArray(items) ? items : [];
@@ -1398,6 +1429,7 @@
       searchRequestId = `search-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       searchPending = true;
       searchItems.replaceChildren();
+      setSearchHint("🔎 AI 正在搜尋網路，請稍候…");
       setSearchStatus("正在送出搜尋要求…", "pending");
       const sent = sendToParent({ type: "socrates.board.search-request", requestId: searchRequestId, prompt });
       if (!sent) {
@@ -1475,17 +1507,20 @@
         searchPending = true;
         searchPanel.hidden = false;
         searchSubmit.disabled = true;
+        setSearchHint("🔎 AI 正在產生搜尋關鍵詞…");
         setSearchStatus("AI 正在產生搜尋關鍵詞…", "pending");
         return;
       }
       if (message.type === "socrates.board.search-query") {
         if (message.requestId !== searchRequestId) return;
         searchQueryLabel.textContent = `搜尋關鍵詞：${message.query || "（未提供）"}`;
+        setSearchHint(`🔎 AI 正在搜尋：「${message.query || ""}」`);
         setSearchStatus("正在查詢網路結果…", "pending");
         return;
       }
       if (message.type === "socrates.board.search-organizing") {
         if (message.requestId !== searchRequestId) return;
+        setSearchHint("🧠 AI 正在整理搜尋結果…");
         setSearchStatus(`已找到 ${message.count || 0} 筆結果，AI 正在整理…`, "pending");
         return;
       }
@@ -1495,6 +1530,7 @@
         searchSubmit.disabled = false;
         searchPanel.hidden = false;
         searchQueryLabel.textContent = `搜尋關鍵詞：${message.query || "（未提供）"}`;
+        setSearchHint(`✓ 已整理 ${Array.isArray(message.items) ? message.items.length : 0} 筆結果，請選擇一則繼續對話。`);
         setSearchStatus(`AI 已整理 ${Array.isArray(message.items) ? message.items.length : 0} 筆結果。點選卡片後，AI 會繼續對話。`, "");
         renderSearchItems(message.items);
         showStatus("AI 網路搜尋完成。");
@@ -1504,6 +1540,7 @@
         if (message.requestId !== searchRequestId) return;
         searchPending = true;
         searchSubmit.disabled = true;
+        setSearchHint("💬 AI 正在根據你選取的搜尋結果回覆…");
         setSearchStatus("AI 正在根據選取的結果繼續對話…", "pending");
         return;
       }
@@ -1511,6 +1548,7 @@
         if (message.requestId !== searchRequestId) return;
         searchPending = false;
         searchSubmit.disabled = false;
+        setSearchHint("✓ AI 已根據選取的搜尋結果完成回覆。");
         setSearchStatus(message.text || "AI 已完成後續回答。", "");
         showStatus("AI 已根據搜尋結果回覆。");
         return;
@@ -1519,6 +1557,7 @@
         if (message.requestId !== searchRequestId) return;
         searchPending = false;
         searchSubmit.disabled = false;
+        setSearchHint("搜尋流程發生問題，請檢查設定後重試。");
         setSearchStatus(message.error || "搜尋失敗。", "error");
         showStatus("網路搜尋失敗。");
         return;
@@ -2675,6 +2714,7 @@
     });
     searchClose.addEventListener("click", () => {
       searchPanel.hidden = true;
+      if (!searchPending) setSearchHint("", false);
     });
     questionLayerClose.addEventListener("click", () => {
       questionLayer.hidden = true;
