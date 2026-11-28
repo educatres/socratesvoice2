@@ -45,6 +45,9 @@ export function loadSettings() {
     mode: saved.mode === 'general' ? 'general' : 'socratic',
     character: saved.character === 'cat' ? 'cat' : 'human',
     reasoningEffort: ['low', 'medium', 'high'].includes(saved.reasoningEffort) ? saved.reasoningEffort : 'medium',
+    searchApiKey: typeof keys.search === 'string' ? keys.search : '',
+    searchEngineId: typeof saved.searchEngineId === 'string' ? saved.searchEngineId : '',
+    rememberSearchKey: saved.rememberSearchKey === true,
   }
 }
 
@@ -53,12 +56,15 @@ export function saveSettings(settings) {
     provider: settings.provider, baseUrl: settings.baseUrl, modelId: settings.modelId,
     rememberKey: settings.rememberKey, language: settings.language, voiceName: settings.voiceName,
     rate: settings.rate, mode: settings.mode, character: settings.character, reasoningEffort: settings.reasoningEffort,
+    searchEngineId: settings.searchEngineId, rememberSearchKey: settings.rememberSearchKey,
   }
   try { window.localStorage.setItem(CONFIG_KEY, JSON.stringify(safe)) } catch { /* private mode: memory only */ }
   try {
     const keys = readJson(window.sessionStorage, SESSION_KEYS, {})
     if (settings.rememberKey && settings.apiKey) keys[settings.provider] = settings.apiKey
     else delete keys[settings.provider]
+    if (settings.rememberSearchKey && settings.searchApiKey) keys.search = settings.searchApiKey
+    else delete keys.search
     window.sessionStorage.setItem(SESSION_KEYS, JSON.stringify(keys))
   } catch { /* private mode: memory only */ }
 }

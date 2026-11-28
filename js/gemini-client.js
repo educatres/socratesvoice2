@@ -56,17 +56,17 @@ export async function listModels(config, options = {}) {
   return config.provider === 'cgu' ? models.filter((item) => CGU_ALLOWED_MODEL_IDS.includes(item.id.toLowerCase())) : models
 }
 
-function conversationBody(config, messages, system) {
+function conversationBody(config, messages, system, { temperature = 0.6, maxTokens = 512 } = {}) {
   const base = cleanBaseUrl(config.baseUrl || providerFor(config.provider).defaultBaseUrl)
   if (config.provider === 'google' && googleNative(base)) {
     const contents = messages.filter((message) => message.role !== 'system').map((message) => ({ role: message.role === 'assistant' ? 'model' : 'user', parts: [{ text: message.content }] }))
-    return { url: `${base}/models/${encodeURIComponent(config.modelId)}:generateContent`, init: { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.apiKey }, body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { maxOutputTokens: 512, temperature: 0.6 } }), native: true } }
+    return { url: `${base}/models/${encodeURIComponent(config.modelId)}:generateContent`, init: { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.apiKey }, body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { maxOutputTokens: maxTokens, temperature } }), native: true } }
   }
   if (config.provider === 'cgu' && /luna/i.test(config.modelId)) {
-    return { url: `${base}/responses`, init: { method: 'POST', headers: authHeaders(config.apiKey), body: JSON.stringify({ model: config.modelId, input: messages.at(-1)?.content || '', instructions: system, max_output_tokens: 512, reasoning: { effort: config.reasoningEffort || 'medium' } }) }, responses: true, native: false }
+    return { url: `${base}/responses`, init: { method: 'POST', headers: authHeaders(config.apiKey), body: JSON.stringify({ model: config.modelId, input: messages.at(-1)?.content || '', instructions: system, max_output_tokens: maxTokens, reasoning: { effort: config.reasoningEffort || 'medium' } }) }, responses: true, native: false }
   }
   const all = system ? [{ role: 'system', content: system }, ...messages] : messages
-  return { url: `${base}/chat/completions`, init: { method: 'POST', headers: authHeaders(config.apiKey), body: JSON.stringify({ model: config.modelId, messages: all, temperature: 0.6, max_tokens: 512 }) }, native: false }
+  return { url: `${base}/chat/completions`, init: { method: 'POST', headers: authHeaders(config.apiKey), body: JSON.stringify({ model: config.modelId, messages: all, temperature, max_tokens: maxTokens }) }, native: false }
 }
 
 function extractResponseText(body) {
@@ -117,6 +117,17 @@ export async function generateReply(config, messages, { language = 'zh-TW', mode
     const reason = body.candidates?.[0]?.finishReason
     throw new Error(reason ? `模型沒有產生可朗讀的文字（${reason}）。` : '模型已回應，但沒有可讀取的文字內容。')
   }
+  return text.trim()
+}
+
+export async function generateStructuredText(config, messages, { system, signal, maxTokens = 900, temperature = 0.2 } = {}) {
+  if (!config.apiKey.trim()) throw new Error('請先輸入 API Key。')
+  if (!config.modelId.trim()) throw new Error('請先設定模型 ID。')
+  if (!system?.trim()) throw new Error('缺少結構化模型提示。')
+  const request = conversationBody(config, messages, system, { temperature, maxTokens })
+  const body = await requestJson(request.url, request.init, { signal })
+  const text = request.native ? (body.candidates?.[0]?.content?.parts || []).map((part) => part.text || '').join('') : extractResponseText(body)
+  if (!text.trim()) throw new Error('模型已回應，但沒有可讀取的結構化內容。')
   return text.trim()
 }
 

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#050505" />
     <meta name="description" content="以語音與蘇格拉底式 AI 對話的純前端工具" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self' https://api.openai.com https://api.x.ai https://generativelanguage.googleapis.com https://air.cgu.edu.tw; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self' https://api.openai.com https://api.x.ai https://generativelanguage.googleapis.com https://air.cgu.edu.tw https://www.googleapis.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" />
     <title>Socrates Voice AI｜蘇格拉底語音 AI</title>
   <link rel="stylesheet" href="./css/app.css?v=interrupt-20261127" />
   </head>
@@ -61,6 +61,21 @@
               <span>推理程度（CGU）</span>
               <select id="reasoning-effort"><option value="low">低</option><option value="medium" selected>中</option><option value="high">高</option></select>
             </label>
+            <label class="field field-wide">
+              <span>Google 搜尋 API Key（Programmable Search）</span>
+              <div class="key-row">
+                <input id="search-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="可選：貼上 Google 搜尋 API Key" />
+                <button class="small-button" id="toggle-search-key" type="button">顯示</button>
+                <button class="small-button danger" id="clear-search-key" type="button">清除</button>
+              </div>
+              <small>搜尋金鑰只用於目前瀏覽器；需要啟用 Programmable Search JSON API。</small>
+              <small><a href="https://programmablesearchengine.google.com/" target="_blank" rel="noreferrer">設定搜尋引擎與 CX</a></small>
+            </label>
+            <label class="field">
+              <span>搜尋引擎 ID（CX）</span>
+              <input id="search-engine-id" type="text" autocomplete="off" spellcheck="false" placeholder="例如：0123456789abcdef" />
+            </label>
+            <label class="check-row field-wide"><input id="remember-search-key" type="checkbox" /> <span>在此瀏覽器保存搜尋 Key（預設關閉）</span></label>
           </div>
           <p class="provider-hint" id="provider-hint"></p>
           <div class="settings-actions">
@@ -68,7 +83,7 @@
             <button class="button secondary" id="test-connection" type="button">測試模型連線</button>
           </div>
           <div class="model-results" id="model-results" aria-live="polite"></div>
-          <p class="privacy-note">本頁是純前端網站，不會把 Key 寫入 URL、Git 或 console。只有勾選保存時才會放入瀏覽器 sessionStorage；清除瀏覽器資料即可移除。</p>
+          <p class="privacy-note">本頁是純前端網站，不會把 AI Key 寫入 Git 或 console。搜尋 API 會將查詢送到 Google Search 服務；只有勾選保存時才會把 Key 放入瀏覽器 sessionStorage，清除瀏覽器資料即可移除。</p>
         </section>
 
         <aside class="quick-menu" id="quick-menu" hidden aria-label="聊天與語音選單">
@@ -84,6 +99,11 @@
                 <p class="interim-text" id="interim-text">點擊開始後，辨識中的文字會出現在這裡。</p>
                 <label class="manual-input"><span class="sr-only">手動輸入訊息</span><textarea id="manual-input" rows="2" maxlength="2000" placeholder="也可以直接輸入文字…"></textarea></label>
                 <div class="manual-actions"><button class="small-button" id="send-manual" type="button">送出文字</button></div>
+              </div>
+              <div class="search-request-card">
+                <div class="card-heading"><h2>網路搜尋</h2><span>AI 整理結果</span></div>
+                <label class="manual-input"><span class="sr-only">搜尋要求</span><textarea id="search-prompt" rows="2" maxlength="1200" placeholder="例如：找三個適合國中生理解牛頓第三定律的生活例子…"></textarea></label>
+                <div class="manual-actions"><button class="small-button" id="search-submit" type="button">產生關鍵詞並搜尋</button></div>
               </div>
               <div class="conversation-list" id="conversation-list" aria-live="polite"></div>
             </section>
@@ -131,7 +151,7 @@
 
         <aside class="consent" id="consent" hidden>
           <strong>開始前請確認</strong>
-          <p>你的語音辨識文字、對話內容，以及你在白板按下「AI 分析」後的白板畫面，會送到所選的模型服務；瀏覽器的語音辨識也可能使用 Apple 或瀏覽器的遠端服務。本頁不主動錄音或保存音訊。</p>
+          <p>你的語音辨識文字、對話內容，以及你在白板按下「AI 分析」後的白板畫面，會送到所選的模型服務；使用網路搜尋時，搜尋要求會送到 Google Search，結果摘要會再送到所選模型整理。瀏覽器的語音辨識也可能使用 Apple 或瀏覽器的遠端服務。本頁不主動錄音或保存音訊。</p>
           <button class="button" id="consent-accept" type="button">我了解，開始使用</button>
         </aside>
       </main>

@@ -396,6 +396,47 @@
       background: #fff5f3;
     }
 
+    .search-panel {
+      position: fixed;
+      top: max(78px, calc(env(safe-area-inset-top) + 66px));
+      left: max(14px, env(safe-area-inset-left));
+      z-index: 14;
+      width: min(500px, calc(100vw - 28px));
+      max-height: min(78vh, 700px);
+      overflow: auto;
+      padding: 16px;
+      border: 1px solid rgba(15, 139, 141, 0.35);
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.98);
+      box-shadow: 0 18px 48px rgba(33, 44, 62, 0.26);
+    }
+
+    .search-heading {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .search-heading strong { display: block; color: var(--ink); font-size: 1.05rem; }
+    .search-heading small { display: block; margin-top: 3px; color: var(--muted); font-size: .75rem; }
+    .search-close { min-width: 32px; width: 32px; height: 32px; padding: 0; font-size: 20px; }
+    .search-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+    #searchPrompt { display: block; width: 100%; min-height: 58px; padding: 8px 10px; border: 1px solid rgba(38, 56, 79, 0.16); border-radius: 8px; color: var(--ink); background: #fff; font: inherit; resize: vertical; }
+    #searchPrompt:focus { outline: 2px solid rgba(15, 139, 141, 0.24); border-color: var(--accent); }
+    .search-status { margin: 12px 0 0; padding: 10px; border-radius: 8px; color: var(--muted); background: #f3f8f8; line-height: 1.5; white-space: pre-wrap; }
+    .search-status.error { color: var(--danger); background: #fff5f3; }
+    .search-items { display: grid; gap: 9px; margin-top: 12px; }
+    .search-item { display: grid; gap: 7px; width: 100%; padding: 12px; border: 1px solid rgba(38, 56, 79, 0.14); border-radius: 10px; color: var(--ink); background: #fbfdfd; text-align: left; cursor: pointer; }
+    .search-item:hover, .search-item:focus { border-color: rgba(15, 139, 141, 0.5); background: #f3fafa; outline: none; }
+    .search-item-title { font-weight: 750; line-height: 1.35; }
+    .search-item-summary { margin: 0; color: #344158; font-size: .86rem; line-height: 1.5; white-space: pre-wrap; }
+    .search-item-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; color: var(--muted); font-size: .74rem; }
+    .search-item-points { margin: 0; padding-left: 18px; color: #344158; font-size: .8rem; line-height: 1.45; }
+    .search-item-source { color: var(--accent); font-size: .75rem; overflow-wrap: anywhere; }
+    .search-item-link { color: var(--accent); font-size: .75rem; overflow-wrap: anywhere; }
+
     #questionLayer {
       position: fixed;
       top: max(78px, calc(env(safe-area-inset-top) + 66px));
@@ -480,6 +521,14 @@
         max-height: 58vh;
       }
 
+      .search-panel {
+        top: max(10px, env(safe-area-inset-top));
+        right: max(10px, env(safe-area-inset-right));
+        left: max(10px, env(safe-area-inset-left));
+        width: auto;
+        max-height: 72vh;
+      }
+
       #questionLayer {
         top: max(10px, env(safe-area-inset-top));
         right: max(10px, env(safe-area-inset-right));
@@ -531,6 +580,7 @@
         <button class="icon-button" id="exportJsonBtn" type="button" title="匯出 JSON" aria-label="匯出 JSON">{}</button>
         <button class="icon-button" id="importJsonBtn" type="button" title="匯入 JSON" aria-label="匯入 JSON">⇧</button>
         <button class="analyze-button" id="analyzeBtn" type="button" title="送出目前白板畫面給 AI 分析" aria-label="送出目前白板畫面給 AI 分析">✦ AI 分析</button>
+        <button class="analyze-button" id="searchBtn" type="button" title="搜尋網路並由 AI 整理" aria-label="搜尋網路並由 AI 整理">⌕ 網路搜尋</button>
       </div>
 
       <div class="tool-group" aria-label="白板模式">
@@ -550,6 +600,20 @@
       <label class="analysis-prompt-label" for="analysisPrompt">分析提示（可選）</label>
       <textarea id="analysisPrompt" rows="2" maxlength="1000" placeholder="例如：請找出這個解題步驟可能的錯誤。"></textarea>
       <p class="analysis-result" id="analysisResult">按下工具列的「AI 分析」後，會擷取目前白板畫面並送到模型。</p>
+    </section>
+    <section class="search-panel" id="searchPanel" aria-label="AI 網路搜尋結果" hidden>
+      <div class="search-heading">
+        <div>
+          <strong>AI 網路搜尋</strong>
+          <small id="searchQueryLabel">輸入問題，AI 會產生搜尋關鍵詞</small>
+        </div>
+        <button class="search-close" id="searchClose" type="button" title="關閉搜尋面板" aria-label="關閉搜尋面板">×</button>
+      </div>
+      <label class="analysis-prompt-label" for="searchPrompt">搜尋要求</label>
+      <textarea id="searchPrompt" rows="2" maxlength="1200" placeholder="例如：找三個適合國中生理解牛頓第三定律的生活例子…"></textarea>
+      <div class="search-actions"><button class="analyze-button" id="searchSubmit" type="button">產生關鍵詞並搜尋</button></div>
+      <p class="search-status" id="searchStatus" aria-live="polite">尚未搜尋。</p>
+      <div class="search-items" id="searchItems"></div>
     </section>
     <section id="questionLayer" aria-label="AI 引導問題" aria-live="polite" hidden>
       <div class="question-layer-heading">
@@ -586,6 +650,14 @@
     const analysisPrompt = document.getElementById("analysisPrompt");
     const analysisResult = document.getElementById("analysisResult");
     const analysisModel = document.getElementById("analysisModel");
+    const searchBtn = document.getElementById("searchBtn");
+    const searchPanel = document.getElementById("searchPanel");
+    const searchClose = document.getElementById("searchClose");
+    const searchPrompt = document.getElementById("searchPrompt");
+    const searchSubmit = document.getElementById("searchSubmit");
+    const searchStatus = document.getElementById("searchStatus");
+    const searchItems = document.getElementById("searchItems");
+    const searchQueryLabel = document.getElementById("searchQueryLabel");
     const questionLayer = document.getElementById("questionLayer");
     const questionLayerText = document.getElementById("questionLayerText");
     const questionLayerClose = document.getElementById("questionLayerClose");
@@ -1239,6 +1311,9 @@
     }
 
     let activeQuestionId = "";
+    let searchRequestId = "";
+    let searchPending = false;
+    let searchItemsData = [];
 
     function showQuestionLayer(message) {
       const text = typeof message.text === "string" ? message.text.trim() : "";
@@ -1254,6 +1329,81 @@
       activeQuestionId = "";
       questionLayer.hidden = true;
       questionLayerText.textContent = "";
+    }
+
+    function setSearchStatus(text, state = "") {
+      searchStatus.textContent = text;
+      searchStatus.className = `search-status ${state}`.trim();
+    }
+
+    function renderSearchItems(items) {
+      searchItems.replaceChildren();
+      searchItemsData = Array.isArray(items) ? items : [];
+      if (!searchItemsData.length) {
+        setSearchStatus("沒有找到可整理的搜尋結果。", "");
+        return;
+      }
+      searchItemsData.forEach((item, index) => {
+        const card = document.createElement("article");
+        card.className = "search-item";
+        const select = document.createElement("button");
+        select.type = "button";
+        select.className = "search-item";
+        select.setAttribute("aria-label", `選取搜尋結果：${item.title || `結果 ${index + 1}`}`);
+        const title = document.createElement("span");
+        title.className = "search-item-title";
+        title.textContent = item.title || `搜尋結果 ${index + 1}`;
+        const summary = document.createElement("p");
+        summary.className = "search-item-summary";
+        summary.textContent = item.summary || item.snippet || "沒有摘要。";
+        const meta = document.createElement("div");
+        meta.className = "search-item-meta";
+        meta.textContent = `${item.sourceName || "未知來源"}${item.publishedAt ? ` · ${item.publishedAt}` : ""} · 信心：${item.confidence || "medium"}`;
+        select.append(title, summary, meta);
+        const points = Array.isArray(item.keyPoints) && item.keyPoints.length ? document.createElement("ul") : null;
+        if (points) {
+          points.className = "search-item-points";
+          item.keyPoints.slice(0, 3).forEach((point) => { const li = document.createElement("li"); li.textContent = point; points.append(li); });
+        }
+        const source = document.createElement("a");
+        source.className = "search-item-link";
+        source.href = item.sourceUrl || "#";
+        source.target = "_blank";
+        source.rel = "noreferrer noopener";
+        source.textContent = item.sourceUrl || "沒有來源網址";
+        source.addEventListener("click", (event) => event.stopPropagation());
+        select.addEventListener("click", () => {
+          setSearchStatus("已選取結果，AI 正在根據這筆資料繼續對話…", "");
+          sendToParent({ type: "socrates.board.search-item-selected", requestId: searchRequestId, item });
+        });
+        card.replaceChildren(select);
+        if (points) card.append(points);
+        card.append(source);
+        searchItems.append(card);
+      });
+    }
+
+    function requestSearch() {
+      if (searchPending) return;
+      if (!window.opener || window.opener.closed) {
+        setSearchStatus("請從 Socrates Voice AI 主頁開啟白板，才能使用搜尋設定。", "error");
+        return;
+      }
+      const prompt = searchPrompt.value.trim();
+      if (!prompt) {
+        setSearchStatus("請先輸入搜尋要求。", "error");
+        searchPrompt.focus();
+        return;
+      }
+      searchRequestId = `search-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      searchPending = true;
+      searchItems.replaceChildren();
+      setSearchStatus("正在送出搜尋要求…", "pending");
+      const sent = sendToParent({ type: "socrates.board.search-request", requestId: searchRequestId, prompt });
+      if (!sent) {
+        searchPending = false;
+        setSearchStatus("主頁已關閉，無法執行搜尋。", "error");
+      }
     }
 
     function sendToParent(message) {
@@ -1305,9 +1455,11 @@
       if (message.type === "socrates.board.ready-ack") {
         const analysisSupported = message.analysisSupported !== false;
         analyzeBtn.disabled = !message.hasApiKey || !analysisSupported;
+        searchBtn.disabled = !message.hasApiKey || message.searchConfigured === false;
         analysisModel.textContent = message.hasApiKey ? `模型：${message.modelId || "已設定"}` : "主頁尚未設定 API Key";
         if (!message.hasApiKey) setAnalysisResult("請先回到主頁的設定面板輸入 API Key。", "error");
         else if (!analysisSupported) setAnalysisResult("白板分析目前需要主頁選用 CGU 的 gemma-4-26b-a4b-it。", "error");
+        if (!message.searchConfigured) setSearchStatus("請先在主頁設定 Google 搜尋 API Key 與搜尋引擎 ID（CX）。", "error");
         return;
       }
       if (message.type === "socrates.board.question-show") {
@@ -1316,6 +1468,59 @@
       }
       if (message.type === "socrates.board.question-hide") {
         hideQuestionLayer(message);
+        return;
+      }
+      if (message.type === "socrates.board.search-started") {
+        if (message.requestId !== searchRequestId) return;
+        searchPending = true;
+        searchPanel.hidden = false;
+        searchSubmit.disabled = true;
+        setSearchStatus("AI 正在產生搜尋關鍵詞…", "pending");
+        return;
+      }
+      if (message.type === "socrates.board.search-query") {
+        if (message.requestId !== searchRequestId) return;
+        searchQueryLabel.textContent = `搜尋關鍵詞：${message.query || "（未提供）"}`;
+        setSearchStatus("正在查詢網路結果…", "pending");
+        return;
+      }
+      if (message.type === "socrates.board.search-organizing") {
+        if (message.requestId !== searchRequestId) return;
+        setSearchStatus(`已找到 ${message.count || 0} 筆結果，AI 正在整理…`, "pending");
+        return;
+      }
+      if (message.type === "socrates.board.search-result") {
+        if (message.requestId !== searchRequestId) return;
+        searchPending = false;
+        searchSubmit.disabled = false;
+        searchPanel.hidden = false;
+        searchQueryLabel.textContent = `搜尋關鍵詞：${message.query || "（未提供）"}`;
+        setSearchStatus(`AI 已整理 ${Array.isArray(message.items) ? message.items.length : 0} 筆結果。點選卡片後，AI 會繼續對話。`, "");
+        renderSearchItems(message.items);
+        showStatus("AI 網路搜尋完成。");
+        return;
+      }
+      if (message.type === "socrates.board.search-followup-started") {
+        if (message.requestId !== searchRequestId) return;
+        searchPending = true;
+        searchSubmit.disabled = true;
+        setSearchStatus("AI 正在根據選取的結果繼續對話…", "pending");
+        return;
+      }
+      if (message.type === "socrates.board.search-followup-result") {
+        if (message.requestId !== searchRequestId) return;
+        searchPending = false;
+        searchSubmit.disabled = false;
+        setSearchStatus(message.text || "AI 已完成後續回答。", "");
+        showStatus("AI 已根據搜尋結果回覆。");
+        return;
+      }
+      if (message.type === "socrates.board.search-error" || message.type === "socrates.board.search-followup-error") {
+        if (message.requestId !== searchRequestId) return;
+        searchPending = false;
+        searchSubmit.disabled = false;
+        setSearchStatus(message.error || "搜尋失敗。", "error");
+        showStatus("網路搜尋失敗。");
         return;
       }
       if (message.requestId !== analysisRequestId) return;
@@ -2457,6 +2662,20 @@
     analysisClose.addEventListener("click", () => {
       analysisPanel.hidden = true;
     });
+    searchBtn.addEventListener("click", () => {
+      searchPanel.hidden = false;
+      searchPrompt.focus();
+    });
+    searchSubmit.addEventListener("click", requestSearch);
+    searchPrompt.addEventListener("keydown", (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.code === "Enter") {
+        event.preventDefault();
+        requestSearch();
+      }
+    });
+    searchClose.addEventListener("click", () => {
+      searchPanel.hidden = true;
+    });
     questionLayerClose.addEventListener("click", () => {
       questionLayer.hidden = true;
       questionLayerText.textContent = "";
@@ -2605,7 +2824,9 @@
       sendToParent({ type: "socrates.board.ready", version: "1.0" });
     } else {
       analyzeBtn.disabled = true;
+      searchBtn.disabled = true;
       analysisModel.textContent = "請從主頁開啟白板";
+      setSearchStatus("請從 Socrates Voice AI 主頁開啟白板。", "error");
     }
   </script>
 </body>

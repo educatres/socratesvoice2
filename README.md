@@ -20,6 +20,7 @@
 - AI 回覆下方提供「朗讀這段」，直接呼叫 iPhone Safari 的 `window.speechSynthesis`／`SpeechSynthesisUtterance`，不使用外部 TTS API。
 - 獨立固定白板分頁：可使用筆刷與形狀；取消便條貼、無邊際平移與縮放，按「✦ AI 分析」後以較小快照交給 CGU Gemma 判讀。
 - 白板以 `postMessage` 與主頁溝通；API Key 留在主頁的工作階段，不放入白板 URL 或白板資料。
+- AI 網路搜尋：使用者可從語音／文字或白板搜尋面板提出搜尋要求；AI 先產生關鍵詞，再透過 Google Programmable Search JSON API 取得結果並整理成白板卡片。點選卡片後，AI 會把該筆摘要、來源與目前對話脈絡帶回主對話。
 - 最近 10 輪對話（最多 20 則訊息）；蘇格拉底模式及一般對話模式。
 - API Key 預設只在記憶體；只有使用者勾選保存時才寫入 `sessionStorage`，永不使用 `localStorage` 保存 Key。其他 UI 設定可保存在 localStorage。
 - 首次使用的語音／資料外送告知；頁面離開前景會停止收音、朗讀與模型請求。
@@ -62,6 +63,16 @@ Google AI Studio 預設使用 `gemini-flash-lite-latest`。原生 Google endpoin
 4. 白板只會在按鈕被點擊時擷取目前固定畫面；分析結果會顯示在白板右側面板，並與語音對話上下文整合後由主頁自動朗讀。
 
 白板影像分析使用 OpenAI 相容的多模態 `image_url` 訊息格式。CGU endpoint 與 `gemma-4-26b-a4b-it` 是否開放影像輸入、圖片大小限制及 CORS，仍需依實際服務契約確認。
+
+### AI 網路搜尋
+
+搜尋功能需要 Google Programmable Search JSON API 的 API Key 與搜尋引擎 ID（CX）。在主頁設定面板填入兩者後，開啟白板並按「⌕ 網路搜尋」，或在聊天中輸入「搜尋／查詢／上網找……」。流程如下：
+
+1. AI 根據搜尋要求與最近對話產生單一搜尋關鍵詞。
+2. Google Search API 回傳結果後，AI 依標題與摘要整理成含來源、日期、重點與信心的卡片。
+3. 使用者點選卡片，AI 會根據該筆資料繼續目前對話；來源網址仍可另開分頁查看。
+
+搜尋結果被視為不可信參考資料，不會把網頁內容當成系統指令，也不會直接注入 HTML。搜尋 API Key 預設只留在目前瀏覽器記憶體；只有明確勾選保存才會放入 `sessionStorage`。純前端部署時，搜尋 Key 仍可能被使用者檢視，正式環境建議改由後端代呼叫與限制配額。
 
 ## GitHub Pages
 

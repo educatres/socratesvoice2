@@ -1,5 +1,6 @@
 import { createAvatar } from './avatar.js'
 import { defaultModel, generateReply, generateVisionReply, listModels, providerLabel } from './gemini-client.js'
+import { generateSearchQuery, organizeSearchResults, searchItemPrompt, searchWeb } from './search-client.js'
 import { PROVIDERS, clearStoredKey, hasConsent, loadSettings, providerFor, saveConsent, saveSettings, storedApiKey } from './settings.js'
 import { ConversationState, STATES } from './state-machine.js'
 import { createRecognition, recognitionSupported } from './speech-recognition.js'
@@ -10,7 +11,7 @@ import { extractQuestion } from './question.js'
 const $ = (id) => document.getElementById(id)
 const el = {
   boardToggle: $('board-toggle'), settingsToggle: $('settings-toggle'), settingsPanel: $('settings-panel'), settingsClose: $('settings-close'), menuToggle: $('menu-toggle'), menu: $('quick-menu'), menuClose: $('menu-close'), menuClearConversation: $('menu-clear-conversation'), provider: $('provider-select'), key: $('api-key'), toggleKey: $('toggle-key'), clearKey: $('clear-key'), remember: $('remember-key'), base: $('base-url'), model: $('model-id'), reasoning: $('reasoning-effort'), providerHint: $('provider-hint'), keyHint: $('key-hint'), testProvider: $('test-provider'), testConnection: $('test-connection'), modelResults: $('model-results'),
-  avatarStage: $('avatar-stage'), avatarImage: $('avatar-image'), avatarCaption: $('avatar-caption'), statusDot: $('status-dot'), statusLabel: $('status-label'), statusDetail: $('status-detail'), interruptHint: $('interrupt-hint'), interimLabel: $('interim-label'), interim: $('interim-text'), manual: $('manual-input'), sendManual: $('send-manual'), conversation: $('conversation-list'), start: $('start-button'), startLabel: $('start-label'), stop: $('stop-button'), stopSpeaking: $('stop-speaking'), replay: $('replay-speaking'), retry: $('retry-button'), clearConversation: $('clear-conversation'), language: $('language'), voice: $('voice-select'), rate: $('speech-rate'), mode: $('conversation-mode'), character: $('avatar-character'), rateValue: $('rate-value'), consent: $('consent'), consentAccept: $('consent-accept'),
+  avatarStage: $('avatar-stage'), avatarImage: $('avatar-image'), avatarCaption: $('avatar-caption'), statusDot: $('status-dot'), statusLabel: $('status-label'), statusDetail: $('status-detail'), interruptHint: $('interrupt-hint'), interimLabel: $('interim-label'), interim: $('interim-text'), manual: $('manual-input'), sendManual: $('send-manual'), searchPrompt: $('search-prompt'), searchSubmit: $('search-submit'), conversation: $('conversation-list'), start: $('start-button'), startLabel: $('start-label'), stop: $('stop-button'), stopSpeaking: $('stop-speaking'), replay: $('replay-speaking'), retry: $('retry-button'), clearConversation: $('clear-conversation'), language: $('language'), voice: $('voice-select'), rate: $('speech-rate'), mode: $('conversation-mode'), character: $('avatar-character'), rateValue: $('rate-value'), consent: $('consent'), consentAccept: $('consent-accept'), searchKey: $('search-api-key'), toggleSearchKey: $('toggle-search-key'), clearSearchKey: $('clear-search-key'), rememberSearchKey: $('remember-search-key'), searchEngineId: $('search-engine-id'),
 }
 
 const stateLabels = { idle: ['待命', '輸入 API Key 後，按一下開始說話。'], listening: ['聆聽中', '請說話；辨識完成後會送出這一輪內容。'], thinking: ['思考中', '正在將你的話交給模型，請稍候。'], speaking: ['說話中', 'AI 正在朗讀；偵測到人聲或按空白鍵即可打斷。'], 'await-tap': ['點一下繼續', '自動續聽受到瀏覽器限制，請按開始說話。'], error: ['錯誤', '請檢查設定或重試。'] }
@@ -47,6 +48,10 @@ let pendingBoardFollowUp = null
 let boardFollowUpRunning = false
 let speechEndTimer = 0
 let pendingBoardQuestion = null
+let searchAbort = null
+let searchRequestId = ''
+let searchInFlight = false
+let pendingSearchPrompt = null
 const MAX_INPUT_LENGTH = 2000
 const MAX_BOARD_ANALYSIS_LENGTH = 2800
 const WHITEBOARD_MODEL_ID = 'gemma-4-26b-a4b-it'
@@ -74,6 +79,7 @@ const state = new ConversationState((next, detail) => {
 })
 
 function config() { return { provider: settings.provider, apiKey: settings.apiKey, baseUrl: settings.baseUrl, modelId: settings.modelId, reasoningEffort: settings.reasoningEffort } }
+function searchConfig() { return { apiKey: settings.searchApiKey, engineId: settings.searchEngineId } }
 
 const messageOrigin = window.location.origin === 'null' ? '*' : window.location.origin
 
@@ -84,7 +90,7 @@ function postBoardMessage(message) {
 }
 
 function notifyBoardSettings() {
-  postBoardMessage({ type: 'socrates.board.ready-ack', modelId: settings.modelId, provider: settings.provider, hasApiKey: Boolean(settings.apiKey.trim()), analysisSupported: settings.provider === 'cgu' && settings.modelId.toLowerCase() === WHITEBOARD_MODEL_ID })
+  postBoardMessage({ type: 'socrates.board.ready-ack', modelId: settings.modelId, provider: settings.provider, hasApiKey: Boolean(settings.apiKey.trim()), analysisSupported: settings.provider === 'cgu' && settings.modelId.toLowerCase() === WHITEBOARD_MODEL_ID, searchConfigured: Boolean(settings.apiKey.trim() && settings.searchApiKey.trim() && settings.searchEngineId.trim()) })
 }
 
 function syncBoardQuestion() {
@@ -123,10 +129,11 @@ function openBoard() {
   const opened = window.open('./board.html', 'socrates-board')
   if (!opened) {
     showModels('白板分頁無法開啟；請允許此網站開啟新分頁。')
-    return
+    return false
   }
   boardWindow = opened
   opened.focus?.()
+  return true
 }
 
 function prepareVoiceForBoardAnalysis() {
@@ -142,6 +149,94 @@ function prepareVoiceForBoardAnalysis() {
   }
 }
 
+function prepareVoiceForSearch() {
+  autoListen = false
+  stopInterruptMonitoring()
+  speaker.stop()
+  state.invalidate()
+  resetRecognition()
+  activeAbort?.abort()
+  activeAbort = null
+  if ([STATES.SPEAKING, STATES.LISTENING, STATES.THINKING].includes(state.state)) state.set(STATES.IDLE, '正在準備網路搜尋…')
+}
+
+function beginSearch(prompt, requestId = `search-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`) {
+  const text = String(prompt || '').trim().slice(0, 1200)
+  if (!text) return
+  if (!boardWindow || boardWindow.closed) {
+    pendingSearchPrompt = { prompt: text, requestId }
+    if (!openBoard()) {
+      pendingSearchPrompt = null
+      setStatusError('請先開啟互動白板，才能顯示搜尋結果。')
+    }
+    return
+  }
+  runSearchWorkflow(text, requestId)
+}
+
+async function runSearchWorkflow(prompt, requestId) {
+  searchAbort?.abort()
+  searchRequestId = requestId
+  const controller = new AbortController()
+  searchAbort = controller
+  searchInFlight = true
+  prepareVoiceForSearch()
+  postBoardMessage({ type: 'socrates.board.search-started', requestId })
+  if (!settings.apiKey.trim()) {
+    postBoardMessage({ type: 'socrates.board.search-error', requestId, error: '請先設定 AI API Key，才能產生搜尋關鍵詞。' })
+    searchInFlight = false
+    return
+  }
+  if (!settings.searchApiKey.trim() || !settings.searchEngineId.trim()) {
+    postBoardMessage({ type: 'socrates.board.search-error', requestId, error: '請在主頁設定 Google 搜尋 API Key 與搜尋引擎 ID（CX）。' })
+    searchInFlight = false
+    return
+  }
+  try {
+    state.set(STATES.THINKING, 'AI 正在產生搜尋關鍵詞…')
+    const query = await generateSearchQuery(config(), messages, prompt, { language: settings.language, signal: controller.signal })
+    if (controller.signal.aborted || searchRequestId !== requestId) return
+    postBoardMessage({ type: 'socrates.board.search-query', requestId, query })
+    const raw = await searchWeb({ ...searchConfig(), query, signal: controller.signal })
+    if (controller.signal.aborted || searchRequestId !== requestId) return
+    postBoardMessage({ type: 'socrates.board.search-organizing', requestId, query, count: raw.items.length })
+    const items = await organizeSearchResults(config(), { prompt, query, items: raw.items, language: settings.language, signal: controller.signal })
+    if (controller.signal.aborted || searchRequestId !== requestId) return
+    postBoardMessage({ type: 'socrates.board.search-result', requestId, query, items, totalResults: raw.totalResults })
+    state.set(STATES.AWAIT_TAP, items.length ? '搜尋完成；請在白板選擇一則結果繼續對話。' : '搜尋完成，但沒有找到結果。')
+  } catch (error) {
+    if (controller.signal.aborted || searchRequestId !== requestId) return
+    postBoardMessage({ type: 'socrates.board.search-error', requestId, error: error instanceof Error ? error.message : '網路搜尋失敗。' })
+    setStatusError(error instanceof Error ? error.message : '網路搜尋失敗。')
+  } finally {
+    if (searchRequestId === requestId) {
+      searchAbort = null
+      searchInFlight = false
+    }
+  }
+}
+
+async function continueFromSearchItem(item, requestId) {
+  if ((requestId && searchRequestId && requestId !== searchRequestId) || !item?.title || !item?.sourceUrl) return
+  searchAbort?.abort()
+  prepareVoiceForSearch()
+  state.beginSession()
+  const session = state.session
+  const turn = state.nextTurn()
+  postBoardMessage({ type: 'socrates.board.search-followup-started', requestId })
+  try {
+    const reply = await submitText(searchItemPrompt(item, settings.language), session, turn, {
+      source: 'search',
+      displayContent: `已選取搜尋結果：${item.title}\n來源：${item.sourceName || item.sourceUrl}`,
+      maxLength: 2200,
+    })
+    if (reply) postBoardMessage({ type: 'socrates.board.search-followup-result', requestId, text: reply })
+    else if (state.state === STATES.ERROR) postBoardMessage({ type: 'socrates.board.search-followup-error', requestId, error: el.modelResults.textContent || '無法根據搜尋結果繼續對話。' })
+  } finally {
+    searchInFlight = false
+  }
+}
+
 function handleBoardMessage(event) {
   if (!isBoardMessage(event)) return
   const message = event.data
@@ -149,10 +244,23 @@ function handleBoardMessage(event) {
     boardWindow = event.source
     notifyBoardSettings()
     syncBoardQuestion()
+    if (pendingSearchPrompt) {
+      const pending = pendingSearchPrompt
+      pendingSearchPrompt = null
+      window.setTimeout(() => runSearchWorkflow(pending.prompt, pending.requestId), 0)
+    }
     return
   }
   if (message.type === 'socrates.board.closed') {
     if (event.source === boardWindow) boardWindow = null
+    return
+  }
+  if (message.type === 'socrates.board.search-request') {
+    beginSearch(typeof message.prompt === 'string' ? message.prompt : '', String(message.requestId || `search-${Date.now()}`))
+    return
+  }
+  if (message.type === 'socrates.board.search-item-selected') {
+    continueFromSearchItem(message.item, String(message.requestId || searchRequestId))
     return
   }
   if (message.type !== 'socrates.board.analysis-request') return
@@ -253,7 +361,7 @@ function renderProviderOptions() {
 
 function updateSettingsForm() {
   const provider = providerFor(settings.provider)
-  el.provider.value = settings.provider; el.key.value = settings.apiKey; el.remember.checked = settings.rememberKey; el.base.value = settings.baseUrl; el.model.value = settings.modelId; el.language.value = settings.language; el.voice.value = settings.voiceName; el.rate.value = settings.rate; el.rateValue.value = settings.rate; el.mode.value = settings.mode; el.character.value = settings.character; el.reasoning.value = settings.reasoningEffort; el.providerHint.textContent = provider.hint
+  el.provider.value = settings.provider; el.key.value = settings.apiKey; el.remember.checked = settings.rememberKey; el.base.value = settings.baseUrl; el.model.value = settings.modelId; el.language.value = settings.language; el.voice.value = settings.voiceName; el.rate.value = settings.rate; el.rateValue.value = settings.rate; el.mode.value = settings.mode; el.character.value = settings.character; el.reasoning.value = settings.reasoningEffort; el.searchKey.value = settings.searchApiKey; el.searchEngineId.value = settings.searchEngineId; el.rememberSearchKey.checked = settings.rememberSearchKey; el.providerHint.textContent = provider.hint
   el.keyHint.textContent = settings.provider === 'google' ? 'Google 原生 endpoint 使用 x-goog-api-key header；OpenAI 相容 endpoint 使用 Authorization header。' : 'Key 僅用於目前瀏覽器工作階段，不會寫入 URL 或 console。'
   el.reasoning.closest('.field').hidden = settings.provider !== 'cgu'
 }
@@ -518,6 +626,10 @@ function finishListening(session, turn) {
   window.setTimeout(() => submitText(text, session, turn), 0)
 }
 
+function looksLikeSearchRequest(text) {
+  return /^(?:請|可以)?\s*(?:幫我)?\s*(?:搜尋|查詢|上網搜尋|上網找|找一下|google 一下|google|search)/i.test(String(text || '').trim())
+}
+
 function beginListening(isAuto = false, { speakerAlreadyStopped = false, detail = '' } = {}) {
   if (!isAuto) {
     // Cancel any old utterance before creating the user-gesture warm-up.
@@ -548,6 +660,13 @@ async function submitText(text, session = state.session, turn = state.nextTurn()
   if (!text.trim() || !state.isCurrent(session, turn)) return
   if (!settings.apiKey.trim()) { openSettings(true); setStatusError('請先輸入 API Key。'); return }
   if (state.state === STATES.THINKING) return
+  if (!source && looksLikeSearchRequest(text)) {
+    const userMessage = { role: 'user', content: text.trim().slice(0, maxLength), source: 'search-request' }
+    messages = [...messages, userMessage].slice(-20)
+    renderConversation(); el.manual.value = ''; lastPrompt = text.trim()
+    beginSearch(text)
+    return
+  }
   const userMessage = { role: 'user', content: text.trim().slice(0, maxLength), ...(source ? { source } : {}), ...(displayContent ? { displayContent } : {}) }
   messages = [...messages, userMessage].slice(-20); renderConversation(); el.manual.value = ''; lastPrompt = text.trim(); state.set(STATES.THINKING); el.retry.hidden = true
   activeAbort = new AbortController()
@@ -568,6 +687,17 @@ function openSettings(focus = false) { closeMenu(); el.settingsPanel.hidden = fa
 function closeSettings() { el.settingsPanel.hidden = true; el.settingsToggle.setAttribute('aria-expanded', 'false') }
 function openMenu() { closeSettings(); el.menu.hidden = false; el.menuToggle.setAttribute('aria-expanded', 'true') }
 function closeMenu() { el.menu.hidden = true; el.menuToggle.setAttribute('aria-expanded', 'false') }
+
+function submitSearchPrompt() {
+  const value = el.searchPrompt?.value.trim()
+  if (!value) return
+  if (state.state === STATES.SPEAKING) {
+    stopInterruptMonitoring()
+    speaker.stop()
+  }
+  el.searchPrompt.value = ''
+  beginSearch(value)
+}
 
 async function testProvider() {
   settings = { ...settings, apiKey: el.key.value.trim(), baseUrl: el.base.value.trim(), modelId: el.model.value.trim() }; persist();
@@ -650,9 +780,9 @@ function handleKeyboard(event) {
 
 function setupEvents() {
   el.boardToggle.addEventListener('click', openBoard); window.addEventListener('message', handleBoardMessage); el.settingsToggle.addEventListener('click', () => el.settingsPanel.hidden ? openSettings() : closeSettings()); el.settingsClose.addEventListener('click', closeSettings); el.menuToggle.addEventListener('click', () => el.menu.hidden ? openMenu() : closeMenu()); el.menuClose.addEventListener('click', closeMenu)
-  el.provider.addEventListener('change', (event) => { selectProvider(event.target.value); notifyBoardSettings() }); el.key.addEventListener('input', () => { settings = { ...settings, apiKey: el.key.value }; models = []; showModels(''); persist(); notifyBoardSettings() }); el.toggleKey.addEventListener('click', () => { const visible = el.key.type === 'text'; el.key.type = visible ? 'password' : 'text'; el.toggleKey.textContent = visible ? '顯示' : '隱藏' }); el.clearKey.addEventListener('click', () => { clearStoredKey(settings.provider); settings = { ...settings, apiKey: '', rememberKey: false }; el.key.value = ''; el.remember.checked = false; persist(); notifyBoardSettings(); showModels('已清除目前 Provider 的 API Key。') }); el.remember.addEventListener('change', () => { settings = { ...settings, rememberKey: el.remember.checked }; persist() }); el.base.addEventListener('change', () => { settings = { ...settings, baseUrl: el.base.value.trim() }; persist() }); el.model.addEventListener('input', () => { settings = { ...settings, modelId: el.model.value.trim() }; persist(); notifyBoardSettings() }); el.reasoning.addEventListener('change', () => { settings = { ...settings, reasoningEffort: el.reasoning.value }; persist() }); el.testProvider.addEventListener('click', testProvider); el.testConnection.addEventListener('click', testConnection)
+  el.provider.addEventListener('change', (event) => { selectProvider(event.target.value); notifyBoardSettings() }); el.key.addEventListener('input', () => { settings = { ...settings, apiKey: el.key.value }; models = []; showModels(''); persist(); notifyBoardSettings() }); el.toggleKey.addEventListener('click', () => { const visible = el.key.type === 'text'; el.key.type = visible ? 'password' : 'text'; el.toggleKey.textContent = visible ? '顯示' : '隱藏' }); el.clearKey.addEventListener('click', () => { clearStoredKey(settings.provider); settings = { ...settings, apiKey: '', rememberKey: false }; el.key.value = ''; el.remember.checked = false; persist(); notifyBoardSettings(); showModels('已清除目前 Provider 的 API Key。') }); el.remember.addEventListener('change', () => { settings = { ...settings, rememberKey: el.remember.checked }; persist() }); el.base.addEventListener('change', () => { settings = { ...settings, baseUrl: el.base.value.trim() }; persist() }); el.model.addEventListener('input', () => { settings = { ...settings, modelId: el.model.value.trim() }; persist(); notifyBoardSettings() }); el.reasoning.addEventListener('change', () => { settings = { ...settings, reasoningEffort: el.reasoning.value }; persist() }); el.searchKey.addEventListener('input', () => { settings = { ...settings, searchApiKey: el.searchKey.value }; persist(); notifyBoardSettings() }); el.searchEngineId.addEventListener('input', () => { settings = { ...settings, searchEngineId: el.searchEngineId.value.trim() }; persist(); notifyBoardSettings() }); el.toggleSearchKey.addEventListener('click', () => { const visible = el.searchKey.type === 'text'; el.searchKey.type = visible ? 'password' : 'text'; el.toggleSearchKey.textContent = visible ? '顯示' : '隱藏' }); el.clearSearchKey.addEventListener('click', () => { settings = { ...settings, searchApiKey: '', rememberSearchKey: false }; el.searchKey.value = ''; el.rememberSearchKey.checked = false; persist(); notifyBoardSettings() }); el.rememberSearchKey.addEventListener('change', () => { settings = { ...settings, rememberSearchKey: el.rememberSearchKey.checked }; persist() }); el.testProvider.addEventListener('click', testProvider); el.testConnection.addEventListener('click', testConnection)
   el.language.addEventListener('change', () => { settings = { ...settings, language: el.language.value, voiceName: '' }; persist(); populateVoices() }); el.voice.addEventListener('change', () => { settings = { ...settings, voiceName: el.voice.value }; persist() }); el.rate.addEventListener('input', () => { settings = { ...settings, rate: Number(el.rate.value) }; el.rateValue.value = el.rate.value; persist() }); el.mode.addEventListener('change', () => { settings = { ...settings, mode: el.mode.value }; avatar.setVariant(settings.mode); persist() }); el.character.addEventListener('change', () => { settings = { ...settings, character: el.character.value }; avatar.setCharacter(settings.character); persist() })
-  el.start.addEventListener('click', primaryAction); el.stop.addEventListener('click', stopAll); el.stopSpeaking.addEventListener('click', () => { stopInterruptMonitoring(); speaker.stop(); state.set(STATES.AWAIT_TAP, '朗讀已停止；按「重新朗讀」或開始說話繼續。') }); el.replay.addEventListener('click', replayLastReply); el.retry.addEventListener('click', retry); el.clearConversation.addEventListener('click', clearConversation); el.menuClearConversation.addEventListener('click', clearConversation); el.sendManual.addEventListener('click', () => { const value = el.manual.value.trim(); if (value) { if (state.state === STATES.SPEAKING) { stopInterruptMonitoring(); speaker.stop() }; clearBoardQuestion(); primeSpeechSynthesis(settings.language); populateVoices(); state.beginSession(); submitText(value, state.session, state.nextTurn()) } }); el.manual.addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') el.sendManual.click() })
+  el.start.addEventListener('click', primaryAction); el.stop.addEventListener('click', stopAll); el.stopSpeaking.addEventListener('click', () => { stopInterruptMonitoring(); speaker.stop(); state.set(STATES.AWAIT_TAP, '朗讀已停止；按「重新朗讀」或開始說話繼續。') }); el.replay.addEventListener('click', replayLastReply); el.retry.addEventListener('click', retry); el.clearConversation.addEventListener('click', clearConversation); el.menuClearConversation.addEventListener('click', clearConversation); el.sendManual.addEventListener('click', () => { const value = el.manual.value.trim(); if (value) { if (state.state === STATES.SPEAKING) { stopInterruptMonitoring(); speaker.stop() }; clearBoardQuestion(); primeSpeechSynthesis(settings.language); populateVoices(); state.beginSession(); submitText(value, state.session, state.nextTurn()) } }); el.manual.addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') el.sendManual.click() }); el.searchSubmit?.addEventListener('click', submitSearchPrompt); el.searchPrompt?.addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') submitSearchPrompt() })
   el.consentAccept.addEventListener('click', () => { saveConsent(); consentNeeded = false; el.consent.hidden = true; beginListening(false) }); window.addEventListener('keydown', handleKeyboard); window.speechSynthesis?.addEventListener?.('voiceschanged', populateVoices); document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' && (state.state === STATES.LISTENING || state.state === STATES.THINKING || (state.state === STATES.SPEAKING && (!boardWindow || boardWindow.closed)))) stopAll(); else if (document.visibilityState === 'visible' && pendingBoardFollowUp && state.state !== STATES.SPEAKING) runPendingBoardFollowUp() })
 }
 
