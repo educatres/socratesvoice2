@@ -457,6 +457,42 @@
 
     .search-hint[hidden] { display: none; }
 
+    .lesson-panel {
+      position: fixed;
+      top: max(78px, calc(env(safe-area-inset-top) + 66px));
+      left: max(14px, env(safe-area-inset-left));
+      z-index: 16;
+      width: min(520px, calc(100vw - 28px));
+      max-height: min(82vh, 760px);
+      overflow: auto;
+      padding: 16px;
+      border: 1px solid rgba(15, 139, 141, 0.36);
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.98);
+      box-shadow: 0 18px 48px rgba(33, 44, 62, 0.28);
+    }
+
+    .lesson-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+    .lesson-heading strong { display: block; color: var(--ink); font-size: 1.05rem; }
+    .lesson-heading small { display: block; margin-top: 3px; color: var(--muted); font-size: .75rem; line-height: 1.4; }
+    .lesson-close { min-width: 32px; width: 32px; height: 32px; padding: 0; font-size: 20px; }
+    .lesson-file-input { display: block; width: 100%; padding: 9px; border: 1px dashed rgba(15, 139, 141, 0.45); border-radius: 8px; background: #f7fbfb; color: var(--ink); }
+    .lesson-status { margin: 10px 0 0; padding: 10px; border-radius: 8px; color: var(--muted); background: #f3f8f8; line-height: 1.45; white-space: pre-wrap; }
+    .lesson-status.error { color: var(--danger); background: #fff5f3; }
+    .lesson-files, .lesson-topics, .lesson-evaluation { display: grid; gap: 8px; margin-top: 12px; }
+    .lesson-file, .lesson-topic, .lesson-evaluation-item { padding: 10px; border: 1px solid rgba(38, 56, 79, 0.14); border-radius: 9px; background: #fbfdfd; }
+    .lesson-file { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .82rem; }
+    .lesson-file small { display: block; color: var(--muted); }
+    .lesson-file-remove { min-width: 30px; width: 30px; height: 30px; padding: 0; color: var(--danger); }
+    .lesson-section-title { margin: 14px 0 4px; color: var(--ink); font-size: .88rem; font-weight: 800; }
+    .lesson-topic strong, .lesson-evaluation-item strong { display: block; line-height: 1.35; }
+    .lesson-topic small, .lesson-evaluation-item small { display: block; margin-top: 4px; color: var(--muted); line-height: 1.45; white-space: pre-wrap; }
+    .lesson-topic[data-status="asked"] { border-color: rgba(15, 139, 141, 0.55); background: #f1fbfa; }
+    .lesson-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .lesson-actions button { flex: 1 1 140px; }
+    .lesson-actions .danger { border-color: rgba(180, 35, 24, 0.28); }
+    .lesson-empty { margin: 8px 0 0; color: var(--muted); font-size: .82rem; }
+
     #questionLayer {
       position: fixed;
       top: max(78px, calc(env(safe-area-inset-top) + 66px));
@@ -549,6 +585,14 @@
         max-height: 72vh;
       }
 
+      .lesson-panel {
+        top: max(10px, env(safe-area-inset-top));
+        right: max(10px, env(safe-area-inset-right));
+        left: max(10px, env(safe-area-inset-left));
+        width: auto;
+        max-height: 76vh;
+      }
+
       .search-hint {
         top: max(8px, env(safe-area-inset-top));
       }
@@ -605,6 +649,7 @@
         <button class="icon-button" id="importJsonBtn" type="button" title="匯入 JSON" aria-label="匯入 JSON">⇧</button>
         <button class="analyze-button" id="analyzeBtn" type="button" title="送出目前白板畫面給 AI 分析" aria-label="送出目前白板畫面給 AI 分析">✦ AI 分析</button>
         <button class="analyze-button" id="searchBtn" type="button" title="搜尋網路並由 AI 整理" aria-label="搜尋網路並由 AI 整理">⌕ 網路搜尋</button>
+        <button class="analyze-button" id="lessonBtn" type="button" title="上傳課程講義並開始蘇格拉底討論" aria-label="上傳課程講義並開始蘇格拉底討論">▤ 課程講義</button>
       </div>
 
       <div class="tool-group" aria-label="白板模式">
@@ -639,6 +684,28 @@
       <div class="search-actions"><button class="analyze-button" id="searchSubmit" type="button">產生關鍵詞並搜尋</button></div>
       <p class="search-status" id="searchStatus" aria-live="polite">尚未搜尋。</p>
       <div class="search-items" id="searchItems"></div>
+    </section>
+    <section class="lesson-panel" id="lessonPanel" aria-label="課程講義與蘇格拉底討論" hidden>
+      <div class="lesson-heading">
+        <div>
+          <strong>課程講義討論</strong>
+          <small>支援文字層 PDF、TXT、MD。掃描影像 PDF 不支援；資料會保存在此瀏覽器的 localStorage。</small>
+        </div>
+        <button class="lesson-close" id="lessonClose" type="button" title="關閉課程講義面板" aria-label="關閉課程講義面板">×</button>
+      </div>
+      <input class="lesson-file-input" id="lessonFileInput" type="file" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" multiple>
+      <div class="lesson-files" id="lessonFiles"></div>
+      <p class="lesson-status" id="lessonStatus" role="status" aria-live="polite">尚未載入講義。</p>
+      <div class="lesson-actions">
+        <button class="analyze-button" id="lessonGenerateBtn" type="button">整理提問主題</button>
+        <button id="lessonStartBtn" type="button" disabled>開始討論</button>
+        <button class="danger" id="lessonEndBtn" type="button" disabled>結束討論並評量</button>
+        <button class="danger" id="lessonClearBtn" type="button">清除本地課堂</button>
+      </div>
+      <h3 class="lesson-section-title">提問主題</h3>
+      <div class="lesson-topics" id="lessonTopics"><p class="lesson-empty">上傳講義後由 LLM 決定主題數量。</p></div>
+      <h3 class="lesson-section-title">結束評量</h3>
+      <div class="lesson-evaluation" id="lessonEvaluation"><p class="lesson-empty">討論結束後顯示各主題完整度。</p></div>
     </section>
     <section id="questionLayer" aria-label="AI 引導問題" aria-live="polite" hidden>
       <div class="question-layer-heading">
@@ -684,6 +751,18 @@
     const searchStatus = document.getElementById("searchStatus");
     const searchItems = document.getElementById("searchItems");
     const searchQueryLabel = document.getElementById("searchQueryLabel");
+    const lessonBtn = document.getElementById("lessonBtn");
+    const lessonPanel = document.getElementById("lessonPanel");
+    const lessonClose = document.getElementById("lessonClose");
+    const lessonFileInput = document.getElementById("lessonFileInput");
+    const lessonFiles = document.getElementById("lessonFiles");
+    const lessonStatus = document.getElementById("lessonStatus");
+    const lessonGenerateBtn = document.getElementById("lessonGenerateBtn");
+    const lessonStartBtn = document.getElementById("lessonStartBtn");
+    const lessonEndBtn = document.getElementById("lessonEndBtn");
+    const lessonClearBtn = document.getElementById("lessonClearBtn");
+    const lessonTopics = document.getElementById("lessonTopics");
+    const lessonEvaluation = document.getElementById("lessonEvaluation");
     const questionLayer = document.getElementById("questionLayer");
     const questionLayerText = document.getElementById("questionLayerText");
     const questionLayerClose = document.getElementById("questionLayerClose");
@@ -1340,6 +1419,114 @@
     let searchRequestId = "";
     let searchPending = false;
     let searchItemsData = [];
+    let lessonApi = null;
+    let lessonSession = null;
+    let lessonPending = false;
+    let lessonRequestId = "";
+
+    const lessonApiPromise = import("./js/lesson.js").then((api) => {
+      lessonApi = api;
+      lessonSession = api.loadLessonSession();
+      renderLessonSession();
+      return api;
+    }).catch((error) => {
+      setLessonStatus(error instanceof Error ? error.message : "無法載入講義模組。", "error");
+      throw error;
+    });
+
+    function setLessonStatus(text, state = "") {
+      lessonStatus.textContent = text;
+      lessonStatus.className = `lesson-status ${state}`.trim();
+    }
+
+    function formatLessonBytes(value) {
+      const size = Number(value || 0);
+      if (size < 1024) return `${size} B`;
+      if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+      return `${(size / 1024 / 1024).toFixed(1)} MB`;
+    }
+
+    function renderLessonSession() {
+      if (!lessonSession) {
+        lessonFiles.replaceChildren();
+        lessonTopics.replaceChildren();
+        lessonEvaluation.replaceChildren();
+        const emptyTopics = document.createElement("p"); emptyTopics.className = "lesson-empty"; emptyTopics.textContent = "上傳講義後由 LLM 決定主題數量。"; lessonTopics.append(emptyTopics);
+        const emptyEvaluation = document.createElement("p"); emptyEvaluation.className = "lesson-empty"; emptyEvaluation.textContent = "討論結束後顯示各主題完整度。"; lessonEvaluation.append(emptyEvaluation);
+        lessonStartBtn.disabled = true; lessonEndBtn.disabled = true; lessonGenerateBtn.disabled = false;
+        return;
+      }
+      lessonFiles.replaceChildren();
+      (lessonSession.files || []).forEach((file) => {
+        const item = document.createElement("div"); item.className = "lesson-file";
+        const details = document.createElement("span"); details.textContent = `${file.name}（${String(file.type || '').toUpperCase()}）`;
+        const meta = document.createElement("small"); meta.textContent = `${file.pageCount || 1} 頁 · ${file.characterCount || 0} 字 · ${formatLessonBytes(file.size)}`; details.append(meta); item.append(details); lessonFiles.append(item);
+      });
+      lessonTopics.replaceChildren();
+      if (!lessonSession.topics?.length) {
+        const empty = document.createElement("p"); empty.className = "lesson-empty"; empty.textContent = "尚未產生提問主題。"; lessonTopics.append(empty);
+      } else lessonSession.topics.forEach((topic) => {
+        const item = document.createElement("div"); item.className = "lesson-topic"; item.dataset.status = topic.status || "unasked";
+        const title = document.createElement("strong"); title.textContent = topic.title;
+        const direction = document.createElement("small"); direction.textContent = `${topic.direction || "未指定引導方向"}${topic.sourceRefs?.length ? `\n來源：${topic.sourceRefs.join(", ")}` : ""}`;
+        item.append(title, direction); lessonTopics.append(item);
+      });
+      lessonEvaluation.replaceChildren();
+      if (!lessonSession.evaluation?.length) {
+        const empty = document.createElement("p"); empty.className = "lesson-empty"; empty.textContent = "討論結束後顯示各主題完整度。"; lessonEvaluation.append(empty);
+      } else lessonSession.evaluation.forEach((row) => {
+        const item = document.createElement("div"); item.className = "lesson-evaluation-item";
+        const title = document.createElement("strong"); title.textContent = `${row.title}｜${row.completeness === null ? "未觸及" : `${row.completeness}%`}`;
+        const comment = document.createElement("small"); comment.textContent = row.completeness === null ? "" : `${row.comment || "未提供評論"}${row.evidence?.length ? `\n證據：${row.evidence.join("；")}` : ""}`;
+        item.append(title, comment); lessonEvaluation.append(item);
+      });
+      const statusLabels = { ready: "講義已載入，請整理提問主題。", "topics-ready": "主題已完成，請開始討論。", discussion: "討論進行中；可隨時結束並評量。", evaluating: "正在評量各主題…", completed: "討論已完成，可重新開始或清除課堂。" };
+      if (!lessonPending) setLessonStatus(statusLabels[lessonSession.status] || "講義已載入。", "");
+      lessonStartBtn.disabled = !lessonSession.topics?.length || lessonSession.status === "discussion" || lessonSession.status === "evaluating";
+      lessonEndBtn.disabled = lessonSession.status !== "discussion" || lessonPending;
+      lessonGenerateBtn.disabled = lessonPending || !lessonSession.files?.length;
+    }
+
+    async function handleLessonFiles(event) {
+      const files = [...(event.target.files || [])];
+      if (!files.length) return;
+      lessonPanel.hidden = false; lessonPending = true; setLessonStatus("正在讀取講義文字…", "pending"); renderLessonSession();
+      try {
+        const api = await lessonApiPromise;
+        const parsed = [];
+        for (const file of files) parsed.push(await api.extractLessonFile(file));
+        lessonSession = api.saveLessonSession(api.createLessonSession(parsed));
+        lessonPending = false; renderLessonSession(); setLessonStatus("講義已讀取，正在整理提問主題…", "pending");
+        sendToParent({ type: "socrates.board.lesson-ready", sessionId: lessonSession.sessionId });
+      } catch (error) {
+        lessonPending = false; setLessonStatus(error instanceof Error ? error.message : "講義讀取失敗。", "error"); renderLessonSession();
+      } finally { lessonFileInput.value = ""; }
+    }
+
+    function requestLessonTopics() {
+      if (!lessonSession?.sessionId || lessonPending) return;
+      lessonPending = true; lessonRequestId = `lesson-topics-${Date.now()}`; setLessonStatus("正在請 LLM 根據講義整理主題…", "pending"); renderLessonSession();
+      if (!sendToParent({ type: "socrates.board.lesson-ready", sessionId: lessonSession.sessionId, requestId: lessonRequestId })) {
+        lessonPending = false; setLessonStatus("主頁已關閉，無法整理講義主題。", "error"); renderLessonSession();
+      }
+    }
+
+    function startLesson() {
+      if (!lessonSession?.sessionId || !lessonSession.topics?.length) return;
+      sendToParent({ type: "socrates.board.lesson-start", sessionId: lessonSession.sessionId });
+    }
+
+    function endLesson() {
+      if (!lessonSession?.sessionId || lessonSession.status !== "discussion") return;
+      if (!confirm("確定要結束講義討論並產生各主題評量嗎？")) return;
+      lessonPending = true; setLessonStatus("正在結束討論並評量…", "pending"); renderLessonSession();
+      sendToParent({ type: "socrates.board.lesson-end", sessionId: lessonSession.sessionId });
+    }
+
+    function clearLesson() {
+      if (!confirm("確定要清除目前課堂、講義、主題與評量資料嗎？")) return;
+      lessonApi?.clearLessonSession(); lessonSession = null; lessonPending = false; renderLessonSession(); setLessonStatus("本地課堂已清除。", ""); sendToParent({ type: "socrates.board.lesson-clear" });
+    }
 
     function showQuestionLayer(message) {
       const text = typeof message.text === "string" ? message.text.trim() : "";
@@ -1561,6 +1748,40 @@
         setSearchStatus(message.error || "搜尋失敗。", "error");
         showStatus("網路搜尋失敗。");
         return;
+      }
+      if (message.type === "socrates.board.lesson-topics-started") {
+        lessonPending = true; lessonRequestId = String(message.requestId || ""); setLessonStatus("LLM 正在閱讀講義並整理提問主題…", "pending"); renderLessonSession(); return;
+      }
+      if (message.type === "socrates.board.lesson-topics-result") {
+        if (message.requestId && lessonRequestId && message.requestId !== lessonRequestId) return;
+        if (message.sessionId && lessonSession?.sessionId !== message.sessionId) return;
+        lessonPending = false;
+        if (lessonSession && Array.isArray(message.topics)) {
+          lessonSession = lessonApi?.saveLessonSession({ ...lessonSession, topics: message.topics, status: "topics-ready", evaluation: null }) || lessonSession;
+        }
+        renderLessonSession(); setLessonStatus("主題已完成，請開始討論。", ""); showStatus("講義提問主題已完成。"); return;
+      }
+      if (message.type === "socrates.board.lesson-started") {
+        lessonPending = false; if (lessonSession) lessonSession.status = "discussion"; renderLessonSession(); setLessonStatus("討論進行中；可按白板上的結束按鈕完成評量。", ""); showStatus("講義討論已開始。"); return;
+      }
+      if (message.type === "socrates.board.lesson-turn-result") {
+        if (lessonSession && Array.isArray(message.topicIds)) {
+          lessonSession.topics = lessonSession.topics.map((topic) => message.topicIds.includes(topic.id) ? { ...topic, status: "asked" } : topic);
+          lessonApi?.saveLessonSession(lessonSession);
+        }
+        renderLessonSession(); return;
+      }
+      if (message.type === "socrates.board.lesson-evaluation-started") {
+        lessonPending = true; setLessonStatus("正在評量各主題的完整度…", "pending"); renderLessonSession(); return;
+      }
+      if (message.type === "socrates.board.lesson-evaluation-result") {
+        lessonPending = false;
+        if (lessonSession && Array.isArray(message.evaluation)) lessonSession = lessonApi?.saveLessonSession({ ...lessonSession, status: "completed", evaluation: message.evaluation }) || lessonSession;
+        renderLessonSession(); setLessonStatus("討論已完成；未被觸及的主題保持留白。", ""); showStatus("講義討論評量完成。"); return;
+      }
+      if (message.type === "socrates.board.lesson-error") {
+        if (message.requestId && lessonRequestId && message.requestId !== lessonRequestId) return;
+        lessonPending = false; setLessonStatus(message.error || "講義流程失敗。", "error"); renderLessonSession(); return;
       }
       if (message.requestId !== analysisRequestId) return;
       if (message.type === "socrates.board.analysis-started") {
@@ -2716,6 +2937,19 @@
       searchPanel.hidden = true;
       if (!searchPending) setSearchHint("", false);
     });
+    lessonBtn.addEventListener("click", () => {
+      lessonPanel.hidden = false;
+      renderLessonSession();
+      lessonFileInput.focus();
+    });
+    lessonClose.addEventListener("click", () => {
+      lessonPanel.hidden = true;
+    });
+    lessonFileInput.addEventListener("change", handleLessonFiles);
+    lessonGenerateBtn.addEventListener("click", requestLessonTopics);
+    lessonStartBtn.addEventListener("click", startLesson);
+    lessonEndBtn.addEventListener("click", endLesson);
+    lessonClearBtn.addEventListener("click", clearLesson);
     questionLayerClose.addEventListener("click", () => {
       questionLayer.hidden = true;
       questionLayerText.textContent = "";
