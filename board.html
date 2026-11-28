@@ -409,7 +409,7 @@
       box-shadow: 0 20px 60px rgba(33, 44, 62, 0.28);
       color: var(--ink);
       transform: translateX(-50%);
-      pointer-events: none;
+      pointer-events: auto;
     }
 
     #questionLayer[hidden] {
@@ -424,6 +424,27 @@
       font-weight: 800;
       letter-spacing: .08em;
       text-transform: uppercase;
+    }
+
+    .question-layer-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 7px;
+    }
+
+    .question-layer-heading .question-layer-label {
+      margin-bottom: 0;
+    }
+
+    .question-layer-close {
+      min-width: 32px;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      color: var(--muted);
+      font-size: 20px;
     }
 
     #questionLayerText {
@@ -470,7 +491,7 @@
   </style>
 </head>
 <body>
-  <main id="app" aria-label="無邊際白板">
+  <main id="app" aria-label="固定白板">
     <canvas id="board"></canvas>
 
     <div id="toolbar" role="toolbar" aria-label="白板工具列">
@@ -503,13 +524,6 @@
       </div>
 
       <div class="tool-group" aria-label="白板操作">
-        <button id="addStickyBtn" type="button" title="加入便條" aria-label="加入便條">＋便條</button>
-        <div class="swatch-row" aria-label="便條顏色">
-          <button class="color-swatch active" type="button" data-sticky-color="#fef08a" style="--swatch-color: #fef08a" title="淡黃色便條" aria-label="淡黃色便條"></button>
-          <button class="color-swatch" type="button" data-sticky-color="#bbf7d0" style="--swatch-color: #bbf7d0" title="淡綠色便條" aria-label="淡綠色便條"></button>
-          <button class="color-swatch" type="button" data-sticky-color="#fbcfe8" style="--swatch-color: #fbcfe8" title="粉紅色便條" aria-label="粉紅色便條"></button>
-          <button class="color-swatch" type="button" data-sticky-color="#bfdbfe" style="--swatch-color: #bfdbfe" title="粉藍色便條" aria-label="粉藍色便條"></button>
-        </div>
         <button class="icon-button" id="undoBtn" type="button" title="返回上一步" aria-label="返回上一步" disabled>↶</button>
         <button class="icon-button danger" id="deleteSelectedBtn" type="button" title="刪除所選" aria-label="刪除所選" disabled>⌦</button>
         <button class="icon-button danger" id="clearBtn" type="button" title="清除白板" aria-label="清除白板">×</button>
@@ -538,10 +552,13 @@
       <p class="analysis-result" id="analysisResult">按下工具列的「AI 分析」後，會擷取目前白板畫面並送到模型。</p>
     </section>
     <section id="questionLayer" aria-label="AI 引導問題" aria-live="polite" hidden>
-      <span class="question-layer-label">AI 的問題</span>
+      <div class="question-layer-heading">
+        <span class="question-layer-label">AI 的問題</span>
+        <button class="question-layer-close" id="questionLayerClose" type="button" title="關閉問題" aria-label="關閉問題">×</button>
+      </div>
       <p id="questionLayerText"></p>
     </section>
-    <textarea id="stickyEditor" aria-label="便條內容"></textarea>
+    <textarea id="stickyEditor" aria-label="便條內容" hidden></textarea>
     <input type="file" id="importJsonInput" accept="application/json" hidden>
   </main>
 
@@ -554,7 +571,6 @@
     const widthValue = document.getElementById("widthValue");
     const smoothToggleBtn = document.getElementById("smoothToggleBtn");
     const zoomLabel = document.getElementById("fixedBoardLabel");
-    const addStickyBtn = document.getElementById("addStickyBtn");
     const undoBtn = document.getElementById("undoBtn");
     const deleteSelectedBtn = document.getElementById("deleteSelectedBtn");
     const clearBtn = document.getElementById("clearBtn");
@@ -572,6 +588,7 @@
     const analysisModel = document.getElementById("analysisModel");
     const questionLayer = document.getElementById("questionLayer");
     const questionLayerText = document.getElementById("questionLayerText");
+    const questionLayerClose = document.getElementById("questionLayerClose");
 
     const MIN_ZOOM = 0.1;
     const MAX_ZOOM = 5;
@@ -1180,24 +1197,13 @@
 
     function getAnalysisMetadata() {
       const typeCounts = {};
-      const stickyNotes = [];
       for (const stroke of strokes) {
         typeCounts[stroke.type] = (typeCounts[stroke.type] || 0) + 1;
-        if (stroke.type === "sticky" && stickyNotes.length < 20) {
-          stickyNotes.push({
-            text: String(stroke.text || "").slice(0, 300),
-            x: Number(stroke.x.toFixed(1)),
-            y: Number(stroke.y.toFixed(1)),
-            width: Number(stroke.noteWidth.toFixed(1)),
-            height: Number(stroke.noteHeight.toFixed(1))
-          });
-        }
       }
       return {
         viewport: { x: Number(viewport.x.toFixed(1)), y: Number(viewport.y.toFixed(1)), zoom: Number(viewport.zoom.toFixed(3)) },
         objectCount: strokes.length,
-        objectTypes: typeCounts,
-        stickyNotes
+        objectTypes: typeCounts
       };
     }
 
@@ -1374,7 +1380,7 @@
         const data = JSON.parse(savedText);
         if (!data || !Array.isArray(data.strokes)) return;
 
-        strokes = data.strokes.filter(isValidStroke).map(cloneStroke);
+        strokes = data.strokes.filter((stroke) => stroke.type !== "sticky").filter(isValidStroke).map(cloneStroke);
         undoStack = [];
         redoStack = [];
         selectedStrokeId = null;
@@ -2360,12 +2366,6 @@
         scheduleAutosave();
       }
 
-      const stickySwatch = event.target.closest("[data-sticky-color]");
-      if (stickySwatch) {
-        stickyColor = stickySwatch.dataset.stickyColor;
-        updateActiveStickySwatch();
-        scheduleAutosave();
-      }
     });
 
     colorPicker.addEventListener("input", () => {
@@ -2388,7 +2388,6 @@
       showStatus(smoothStrokes ? "筆跡平滑已開啟。" : "筆跡平滑已關閉。");
     });
 
-    addStickyBtn.addEventListener("click", addStickyNote);
     undoBtn.addEventListener("click", undoLastAction);
     deleteSelectedBtn.addEventListener("click", deleteSelectedStroke);
 
@@ -2458,6 +2457,10 @@
     analysisClose.addEventListener("click", () => {
       analysisPanel.hidden = true;
     });
+    questionLayerClose.addEventListener("click", () => {
+      questionLayer.hidden = true;
+      questionLayerText.textContent = "";
+    });
     window.addEventListener("message", handleParentMessage);
     window.addEventListener("beforeunload", () => {
       sendToParent({ type: "socrates.board.closed" });
@@ -2526,7 +2529,7 @@
         return;
       }
 
-      strokes = data.strokes.filter(isValidStroke).map(cloneStroke);
+      strokes = data.strokes.filter((stroke) => stroke.type !== "sticky").filter(isValidStroke).map(cloneStroke);
       undoStack = [];
       redoStack = [];
       selectedStrokeId = null;
