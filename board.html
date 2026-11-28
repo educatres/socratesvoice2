@@ -396,6 +396,44 @@
       background: #fff5f3;
     }
 
+    #questionLayer {
+      position: fixed;
+      top: max(78px, calc(env(safe-area-inset-top) + 66px));
+      left: 50%;
+      z-index: 13;
+      width: min(680px, calc(100vw - 28px));
+      padding: 18px 22px 20px;
+      border: 2px solid rgba(15, 139, 141, 0.5);
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.96);
+      box-shadow: 0 20px 60px rgba(33, 44, 62, 0.28);
+      color: var(--ink);
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+
+    #questionLayer[hidden] {
+      display: none;
+    }
+
+    .question-layer-label {
+      display: block;
+      margin-bottom: 7px;
+      color: var(--accent);
+      font-size: .76rem;
+      font-weight: 800;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    #questionLayerText {
+      margin: 0;
+      font-size: clamp(1.05rem, 2.2vw, 1.45rem);
+      font-weight: 700;
+      line-height: 1.55;
+      white-space: pre-wrap;
+    }
+
     @media (max-width: 720px) {
       #toolbar {
         top: auto;
@@ -419,6 +457,14 @@
         left: max(10px, env(safe-area-inset-left));
         width: auto;
         max-height: 58vh;
+      }
+
+      #questionLayer {
+        top: max(10px, env(safe-area-inset-top));
+        right: max(10px, env(safe-area-inset-right));
+        left: max(10px, env(safe-area-inset-left));
+        width: auto;
+        transform: none;
       }
     }
   </style>
@@ -491,6 +537,10 @@
       <textarea id="analysisPrompt" rows="2" maxlength="1000" placeholder="例如：請找出這個解題步驟可能的錯誤。"></textarea>
       <p class="analysis-result" id="analysisResult">按下工具列的「AI 分析」後，會擷取目前白板畫面並送到模型。</p>
     </section>
+    <section id="questionLayer" aria-label="AI 引導問題" aria-live="polite" hidden>
+      <span class="question-layer-label">AI 的問題</span>
+      <p id="questionLayerText"></p>
+    </section>
     <textarea id="stickyEditor" aria-label="便條內容"></textarea>
     <input type="file" id="importJsonInput" accept="application/json" hidden>
   </main>
@@ -520,6 +570,8 @@
     const analysisPrompt = document.getElementById("analysisPrompt");
     const analysisResult = document.getElementById("analysisResult");
     const analysisModel = document.getElementById("analysisModel");
+    const questionLayer = document.getElementById("questionLayer");
+    const questionLayerText = document.getElementById("questionLayerText");
 
     const MIN_ZOOM = 0.1;
     const MAX_ZOOM = 5;
@@ -1180,6 +1232,24 @@
       analyzeBtn.textContent = pending ? "分析中…" : "✦ AI 分析";
     }
 
+    let activeQuestionId = "";
+
+    function showQuestionLayer(message) {
+      const text = typeof message.text === "string" ? message.text.trim() : "";
+      if (!text) return;
+      activeQuestionId = String(message.questionId || "");
+      questionLayerText.textContent = text;
+      questionLayer.hidden = false;
+    }
+
+    function hideQuestionLayer(message = {}) {
+      const questionId = String(message.questionId || "");
+      if (questionId && activeQuestionId && questionId !== activeQuestionId) return;
+      activeQuestionId = "";
+      questionLayer.hidden = true;
+      questionLayerText.textContent = "";
+    }
+
     function sendToParent(message) {
       if (!window.opener || window.opener.closed) return false;
       const targetOrigin = window.location.origin === "null" ? "*" : window.location.origin;
@@ -1232,6 +1302,14 @@
         analysisModel.textContent = message.hasApiKey ? `模型：${message.modelId || "已設定"}` : "主頁尚未設定 API Key";
         if (!message.hasApiKey) setAnalysisResult("請先回到主頁的設定面板輸入 API Key。", "error");
         else if (!analysisSupported) setAnalysisResult("白板分析目前需要主頁選用 CGU 的 gemma-4-26b-a4b-it。", "error");
+        return;
+      }
+      if (message.type === "socrates.board.question-show") {
+        showQuestionLayer(message);
+        return;
+      }
+      if (message.type === "socrates.board.question-hide") {
+        hideQuestionLayer(message);
         return;
       }
       if (message.requestId !== analysisRequestId) return;

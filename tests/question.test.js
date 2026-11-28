@@ -1,0 +1,19 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { extractQuestion } from '../js/question.js'
+
+test('extracts the final Chinese question from an assistant reply', () => {
+  assert.equal(extractQuestion('你已經抓到重點了。你覺得下一步應該檢查哪個條件？'), '你覺得下一步應該檢查哪個條件？')
+})
+
+test('extracts an English question and ignores earlier questions', () => {
+  assert.equal(extractQuestion('What did you notice? Let us examine the evidence. Which explanation fits best?'), 'Which explanation fits best?')
+})
+
+test('returns no question for an explanatory reply', () => {
+  assert.equal(extractQuestion('這裡的重點是先確認定義，再檢查每一步的條件。'), '')
+})
+
+test('supports a labelled question without punctuation', () => {
+  assert.equal(extractQuestion('先整理目前的想法。\n引導問題：你會先檢查哪一個條件'), '你會先檢查哪一個條件')
+})

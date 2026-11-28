@@ -5,6 +5,7 @@ import { ConversationState, STATES } from './state-machine.js'
 import { createRecognition, recognitionSupported } from './speech-recognition.js'
 import { createSpeaker, primeSpeechSynthesis } from './speech-synthesis.js'
 import { createAvatarPlayer } from '../avatar/avatar-player.js'
+import { extractQuestion } from './question.js'
 
 const $ = (id) => document.getElementById(id)
 const el = {
@@ -45,6 +46,7 @@ let boardAnalysisInFlight = false
 let pendingBoardFollowUp = null
 let boardFollowUpRunning = false
 let speechEndTimer = 0
+let pendingBoardQuestion = null
 const MAX_INPUT_LENGTH = 2000
 const MAX_BOARD_ANALYSIS_LENGTH = 2800
 const WHITEBOARD_MODEL_ID = 'gemma-4-26b-a4b-it'
@@ -85,6 +87,31 @@ function notifyBoardSettings() {
   postBoardMessage({ type: 'socrates.board.ready-ack', modelId: settings.modelId, provider: settings.provider, hasApiKey: Boolean(settings.apiKey.trim()), analysisSupported: settings.provider === 'cgu' && settings.modelId.toLowerCase() === WHITEBOARD_MODEL_ID })
 }
 
+function syncBoardQuestion() {
+  if (pendingBoardQuestion) postBoardMessage({ type: 'socrates.board.question-show', ...pendingBoardQuestion })
+  else postBoardMessage({ type: 'socrates.board.question-hide' })
+}
+
+function showBoardQuestion(reply) {
+  const question = extractQuestion(reply)
+  if (!question) {
+    pendingBoardQuestion = null
+    syncBoardQuestion()
+    return
+  }
+  pendingBoardQuestion = {
+    questionId: `question-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    text: question,
+  }
+  syncBoardQuestion()
+}
+
+function clearBoardQuestion() {
+  const questionId = pendingBoardQuestion?.questionId || ''
+  pendingBoardQuestion = null
+  postBoardMessage({ type: 'socrates.board.question-hide', questionId })
+}
+
 function isBoardMessage(event) {
   if (!event.data || typeof event.data.type !== 'string') return false
   if (!event.data.type.startsWith('socrates.board.')) return false
@@ -121,6 +148,11 @@ function handleBoardMessage(event) {
   if (message.type === 'socrates.board.ready') {
     boardWindow = event.source
     notifyBoardSettings()
+    syncBoardQuestion()
+    return
+  }
+  if (message.type === 'socrates.board.closed') {
+    if (event.source === boardWindow) boardWindow = null
     return
   }
   if (message.type !== 'socrates.board.analysis-request') return
@@ -482,6 +514,7 @@ function finishListening(session, turn) {
   if (!pendingText || !state.isCurrent(session, turn)) return
   const text = pendingText.trim().slice(0, MAX_INPUT_LENGTH); pendingText = ''
   el.interim.textContent = text; el.interimLabel.textContent = '辨識完成'
+  clearBoardQuestion()
   window.setTimeout(() => submitText(text, session, turn), 0)
 }
 
@@ -521,7 +554,7 @@ async function submitText(text, session = state.session, turn = state.nextTurn()
   try {
     const reply = await generateReply(config(), messages, { language: settings.language, mode: settings.mode, signal: activeAbort.signal })
     if (!state.isCurrent(session, turn)) return
-    messages = [...messages, { role: 'assistant', content: reply }].slice(-20); lastReply = reply; activeSpeakingText = reply; el.replay.hidden = false; renderConversation(); state.set(STATES.SPEAKING); speaker.speak(reply); return reply
+    messages = [...messages, { role: 'assistant', content: reply }].slice(-20); lastReply = reply; activeSpeakingText = reply; el.replay.hidden = false; renderConversation(); showBoardQuestion(reply); state.set(STATES.SPEAKING); speaker.speak(reply); return reply
   } catch (error) {
     if (!state.isCurrent(session, turn)) return
     const message = error instanceof Error ? error.message : '模型請求失敗。'
@@ -591,7 +624,7 @@ async function loadAvatarAssets() {
   }
 }
 
-function clearConversation() { messages = []; lastPrompt = ''; lastReply = ''; el.replay.hidden = true; renderConversation(); el.interim.textContent = '對話已清除。'; el.interimLabel.textContent = '尚未開始'; stopAll() }
+function clearConversation() { messages = []; lastPrompt = ''; lastReply = ''; clearBoardQuestion(); el.replay.hidden = true; renderConversation(); el.interim.textContent = '對話已清除。'; el.interimLabel.textContent = '尚未開始'; stopAll() }
 
 function rotateAvatar(delta) {
   avatarRotation = (avatarRotation + delta + 360) % 360
@@ -619,7 +652,7 @@ function setupEvents() {
   el.boardToggle.addEventListener('click', openBoard); window.addEventListener('message', handleBoardMessage); el.settingsToggle.addEventListener('click', () => el.settingsPanel.hidden ? openSettings() : closeSettings()); el.settingsClose.addEventListener('click', closeSettings); el.menuToggle.addEventListener('click', () => el.menu.hidden ? openMenu() : closeMenu()); el.menuClose.addEventListener('click', closeMenu)
   el.provider.addEventListener('change', (event) => { selectProvider(event.target.value); notifyBoardSettings() }); el.key.addEventListener('input', () => { settings = { ...settings, apiKey: el.key.value }; models = []; showModels(''); persist(); notifyBoardSettings() }); el.toggleKey.addEventListener('click', () => { const visible = el.key.type === 'text'; el.key.type = visible ? 'password' : 'text'; el.toggleKey.textContent = visible ? '顯示' : '隱藏' }); el.clearKey.addEventListener('click', () => { clearStoredKey(settings.provider); settings = { ...settings, apiKey: '', rememberKey: false }; el.key.value = ''; el.remember.checked = false; persist(); notifyBoardSettings(); showModels('已清除目前 Provider 的 API Key。') }); el.remember.addEventListener('change', () => { settings = { ...settings, rememberKey: el.remember.checked }; persist() }); el.base.addEventListener('change', () => { settings = { ...settings, baseUrl: el.base.value.trim() }; persist() }); el.model.addEventListener('input', () => { settings = { ...settings, modelId: el.model.value.trim() }; persist(); notifyBoardSettings() }); el.reasoning.addEventListener('change', () => { settings = { ...settings, reasoningEffort: el.reasoning.value }; persist() }); el.testProvider.addEventListener('click', testProvider); el.testConnection.addEventListener('click', testConnection)
   el.language.addEventListener('change', () => { settings = { ...settings, language: el.language.value, voiceName: '' }; persist(); populateVoices() }); el.voice.addEventListener('change', () => { settings = { ...settings, voiceName: el.voice.value }; persist() }); el.rate.addEventListener('input', () => { settings = { ...settings, rate: Number(el.rate.value) }; el.rateValue.value = el.rate.value; persist() }); el.mode.addEventListener('change', () => { settings = { ...settings, mode: el.mode.value }; avatar.setVariant(settings.mode); persist() }); el.character.addEventListener('change', () => { settings = { ...settings, character: el.character.value }; avatar.setCharacter(settings.character); persist() })
-  el.start.addEventListener('click', primaryAction); el.stop.addEventListener('click', stopAll); el.stopSpeaking.addEventListener('click', () => { stopInterruptMonitoring(); speaker.stop(); state.set(STATES.AWAIT_TAP, '朗讀已停止；按「重新朗讀」或開始說話繼續。') }); el.replay.addEventListener('click', replayLastReply); el.retry.addEventListener('click', retry); el.clearConversation.addEventListener('click', clearConversation); el.menuClearConversation.addEventListener('click', clearConversation); el.sendManual.addEventListener('click', () => { const value = el.manual.value.trim(); if (value) { if (state.state === STATES.SPEAKING) { stopInterruptMonitoring(); speaker.stop() }; primeSpeechSynthesis(settings.language); populateVoices(); state.beginSession(); submitText(value, state.session, state.nextTurn()) } }); el.manual.addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') el.sendManual.click() })
+  el.start.addEventListener('click', primaryAction); el.stop.addEventListener('click', stopAll); el.stopSpeaking.addEventListener('click', () => { stopInterruptMonitoring(); speaker.stop(); state.set(STATES.AWAIT_TAP, '朗讀已停止；按「重新朗讀」或開始說話繼續。') }); el.replay.addEventListener('click', replayLastReply); el.retry.addEventListener('click', retry); el.clearConversation.addEventListener('click', clearConversation); el.menuClearConversation.addEventListener('click', clearConversation); el.sendManual.addEventListener('click', () => { const value = el.manual.value.trim(); if (value) { if (state.state === STATES.SPEAKING) { stopInterruptMonitoring(); speaker.stop() }; clearBoardQuestion(); primeSpeechSynthesis(settings.language); populateVoices(); state.beginSession(); submitText(value, state.session, state.nextTurn()) } }); el.manual.addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') el.sendManual.click() })
   el.consentAccept.addEventListener('click', () => { saveConsent(); consentNeeded = false; el.consent.hidden = true; beginListening(false) }); window.addEventListener('keydown', handleKeyboard); window.speechSynthesis?.addEventListener?.('voiceschanged', populateVoices); document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' && (state.state === STATES.LISTENING || state.state === STATES.THINKING || (state.state === STATES.SPEAKING && (!boardWindow || boardWindow.closed)))) stopAll(); else if (document.visibilityState === 'visible' && pendingBoardFollowUp && state.state !== STATES.SPEAKING) runPendingBoardFollowUp() })
 }
 
