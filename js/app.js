@@ -87,6 +87,7 @@ const state = new ConversationState((next, detail) => {
   if (el.interruptHint) el.interruptHint.hidden = next !== STATES.SPEAKING
   if (next === STATES.ERROR) el.retry.hidden = false
   else if (next !== STATES.THINKING) el.retry.hidden = true
+  postBoardMessage({ type: 'socrates.board.voice-state', state: next, detail: detail || el.statusDetail.textContent || '' })
 })
 
 function config() { return { provider: settings.provider, apiKey: settings.apiKey, baseUrl: settings.baseUrl, modelId: settings.modelId, reasoningEffort: settings.reasoningEffort } }
@@ -102,6 +103,7 @@ function postBoardMessage(message) {
 
 function notifyBoardSettings() {
   postBoardMessage({ type: 'socrates.board.ready-ack', modelId: settings.modelId, provider: settings.provider, hasApiKey: Boolean(settings.apiKey.trim()), analysisSupported: settings.provider === 'cgu' && settings.modelId.toLowerCase() === WHITEBOARD_MODEL_ID, searchConfigured: Boolean(settings.apiKey.trim() && settings.searchApiKey.trim() && settings.searchEngineId.trim()) })
+  postBoardMessage({ type: 'socrates.board.voice-state', state: state.state, detail: el.statusDetail.textContent || '' })
 }
 
 function syncBoardQuestion() {
@@ -457,6 +459,14 @@ function handleBoardMessage(event) {
     lessonAbort?.abort(); lessonAbort = null
     if (lessonSession?.status === 'discussion') stopAll()
     lessonSession = null; clearLessonSession(); clearBoardQuestion(); return
+  }
+  if (message.type === 'socrates.board.voice-start-request') {
+    startListeningFromBoard()
+    return
+  }
+  if (message.type === 'socrates.board.voice-stop-request') {
+    stopAll()
+    return
   }
   if (message.type !== 'socrates.board.analysis-request') return
 
@@ -850,6 +860,18 @@ function beginListening(isAuto = false, { speakerAlreadyStopped = false, detail 
 }
 
 function stopAll() { autoListen = false; window.clearTimeout(speechEndTimer); speechEndTimer = 0; state.invalidate(); interruptListening = false; interruptContext = null; stopInterruptMonitoring(); resetRecognition(); activeAbort?.abort(); activeAbort = null; speaker.stop(); window.speechSynthesis?.cancel?.(); state.set(STATES.IDLE); el.interimLabel.textContent = '已停止'; el.interim.textContent = '按一下開始說話，或直接輸入文字。' }
+
+function startListeningFromBoard() {
+  if (state.state === STATES.LISTENING) return
+  if (state.state === STATES.SPEAKING) {
+    stopInterruptMonitoring()
+    speaker.stop()
+    beginListening(false, { speakerAlreadyStopped: true, detail: '已由白板開始收音。' })
+    return
+  }
+  if (state.state === STATES.THINKING) stopAll()
+  beginListening(false, { detail: '已由白板開始收音。' })
+}
 
 async function submitText(text, session = state.session, turn = state.nextTurn(), { source = '', displayContent = '', maxLength = MAX_INPUT_LENGTH } = {}) {
   if (!text.trim() || !state.isCurrent(session, turn)) return

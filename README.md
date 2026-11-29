@@ -19,6 +19,7 @@
 - iOS Safari 朗讀預熱：開始說話／送出文字時先以無聲 utterance 解鎖 speech queue；若自動朗讀被瀏覽器攔截，可點「重新朗讀」以使用者手勢再次觸發。
 - AI 回覆下方提供「朗讀這段」，直接呼叫 iPhone Safari 的 `window.speechSynthesis`／`SpeechSynthesisUtterance`，不使用外部 TTS API。
 - 獨立固定白板分頁：可使用筆刷與形狀；取消便條貼、無邊際平移與縮放，按「✦ AI 分析」後以較小快照交給 CGU Gemma 判讀。
+- 白板右下角提供與主頁同步的「開始錄音／暫停錄音」控制；錄音狀態由主頁語音狀態機統一管理。
 - 白板以 `postMessage` 與主頁溝通；API Key 留在主頁的工作階段，不放入白板 URL 或白板資料。
 - AI 網路搜尋：使用者可從語音／文字或白板搜尋面板提出搜尋要求；AI 先產生關鍵詞，再透過 Google Programmable Search JSON API 取得結果並整理成白板卡片。點選卡片後，AI 會把該筆摘要、來源與目前對話脈絡帶回主對話。
 - 課程講義討論：白板可開啟可關閉的浮動區塊，上傳文字層 PDF、TXT、MD；PDF 使用本地打包的 PDF.js 抽取文字，掃描影像 PDF 不做 OCR。LLM 依講義自行決定提問主題數量，蘇格拉底提問可跳題；手動結束後產生各主題完整度，未觸及主題留白。

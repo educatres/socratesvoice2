@@ -520,6 +520,29 @@
     .teacher-guide-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
     .teacher-guide-preview { margin: 12px 0 0; padding: 10px; border-radius: 8px; color: #4c1d95; background: #faf5ff; font-size: .8rem; line-height: 1.5; white-space: pre-wrap; }
 
+    #voiceControls {
+      position: fixed;
+      right: max(18px, env(safe-area-inset-right));
+      bottom: max(18px, env(safe-area-inset-bottom));
+      z-index: 18;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px;
+      border: 1px solid rgba(38, 56, 79, 0.16);
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.95);
+      box-shadow: 0 12px 32px rgba(33, 44, 62, 0.2);
+      backdrop-filter: blur(14px);
+    }
+
+    #voiceControls button { min-width: 112px; font-weight: 700; }
+    #voiceRecordButton { color: #fff; border-color: #0f8b8d; background: #0f8b8d; }
+    #voiceRecordButton:hover { color: #fff; border-color: #0b7072; background: #0b7072; }
+    #voiceRecordButton[aria-pressed="true"] { color: #fff; border-color: #b42318; background: #b42318; }
+    #voicePauseButton { color: var(--danger); }
+    #voiceStateLabel { max-width: 150px; color: var(--muted); font-size: .76rem; line-height: 1.3; white-space: pre-wrap; }
+
     #questionLayer {
       position: fixed;
       top: max(78px, calc(env(safe-area-inset-top) + 66px));
@@ -627,6 +650,16 @@
         width: auto;
         max-height: 76vh;
       }
+
+      #voiceControls {
+        right: max(10px, env(safe-area-inset-right));
+        bottom: calc(max(10px, env(safe-area-inset-bottom)) + 72px);
+        left: max(10px, env(safe-area-inset-left));
+        justify-content: center;
+      }
+
+      #voiceControls button { min-width: 0; flex: 1 1 0; }
+      #voiceStateLabel { display: none; }
 
       .search-hint {
         top: max(8px, env(safe-area-inset-top));
@@ -761,6 +794,11 @@
       <p class="teacher-guide-preview" id="teacherGuidePreview">尚未設定額外指引；將使用預設蘇格拉底模式。</p>
       <div class="teacher-guide-actions"><button class="analyze-button" id="teacherGuideSaveBtn" type="button">儲存教師指引</button></div>
     </section>
+    <div id="voiceControls" aria-label="語音錄音控制">
+      <button id="voiceRecordButton" type="button" aria-label="開始錄音" aria-pressed="false">🎙 開始錄音</button>
+      <button id="voicePauseButton" type="button" aria-label="暫停錄音" disabled>Ⅱ 暫停錄音</button>
+      <span id="voiceStateLabel" role="status" aria-live="polite">與主頁同步中</span>
+    </div>
     <section id="questionLayer" aria-label="AI 引導問題" aria-live="polite" hidden>
       <div class="question-layer-heading">
         <span class="question-layer-label">AI 的問題</span>
@@ -823,6 +861,10 @@
     const teacherGuideCustom = document.getElementById("teacherGuideCustom");
     const teacherGuidePreview = document.getElementById("teacherGuidePreview");
     const teacherGuideSaveBtn = document.getElementById("teacherGuideSaveBtn");
+    const voiceControls = document.getElementById("voiceControls");
+    const voiceRecordButton = document.getElementById("voiceRecordButton");
+    const voicePauseButton = document.getElementById("voicePauseButton");
+    const voiceStateLabel = document.getElementById("voiceStateLabel");
     const questionLayer = document.getElementById("questionLayer");
     const questionLayerText = document.getElementById("questionLayerText");
     const questionLayerClose = document.getElementById("questionLayerClose");
@@ -1629,6 +1671,20 @@
       lessonApi?.clearLessonSession(); lessonSession = null; lessonPending = false; renderLessonSession(); setLessonStatus("本地課堂已清除。", ""); sendToParent({ type: "socrates.board.lesson-clear" });
     }
 
+    function updateVoiceControls(state, detail = "") {
+      const labels = { idle: "待命", listening: "錄音中", thinking: "思考中", speaking: "AI 說話中", "await-tap": "等待開始", error: "語音錯誤" };
+      const active = state === "listening";
+      const busy = state === "thinking";
+      voiceRecordButton.setAttribute("aria-pressed", String(active));
+      voiceRecordButton.textContent = active ? "🎙 錄音中" : "🎙 開始錄音";
+      voiceRecordButton.setAttribute("aria-label", active ? "錄音中" : "開始錄音");
+      voiceRecordButton.disabled = busy;
+      voicePauseButton.disabled = !["listening", "speaking", "thinking"].includes(state);
+      voicePauseButton.textContent = state === "speaking" ? "Ⅱ 停止朗讀" : "Ⅱ 暫停錄音";
+      voicePauseButton.setAttribute("aria-label", state === "speaking" ? "停止朗讀" : "暫停錄音");
+      voiceStateLabel.textContent = detail ? `${labels[state] || state}\n${detail}` : (labels[state] || state || "與主頁同步中");
+    }
+
     function showQuestionLayer(message) {
       const text = typeof message.text === "string" ? message.text.trim() : "";
       if (!text) return;
@@ -1883,6 +1939,10 @@
       if (message.type === "socrates.board.lesson-error") {
         if (message.requestId && lessonRequestId && message.requestId !== lessonRequestId) return;
         lessonPending = false; setLessonStatus(message.error || "講義流程失敗。", "error"); renderLessonSession(); return;
+      }
+      if (message.type === "socrates.board.voice-state") {
+        updateVoiceControls(String(message.state || "idle"), String(message.detail || ""));
+        return;
       }
       if (message.requestId !== analysisRequestId) return;
       if (message.type === "socrates.board.analysis-started") {
@@ -3060,6 +3120,15 @@
     teacherGuideSaveBtn.addEventListener("click", saveTeacherGuide);
     teacherGuidePanel.addEventListener("change", updateTeacherGuidePreview);
     teacherGuideCustom.addEventListener("input", updateTeacherGuidePreview);
+    voiceRecordButton.addEventListener("click", () => {
+      sendToParent({ type: "socrates.board.voice-start-request" });
+      voiceStateLabel.textContent = "正在要求主頁開始錄音…";
+    });
+    voicePauseButton.addEventListener("click", () => {
+      sendToParent({ type: "socrates.board.voice-stop-request" });
+      voiceStateLabel.textContent = "正在要求主頁暫停…";
+    });
+    updateVoiceControls("idle", "等待主頁連線");
     questionLayerClose.addEventListener("click", () => {
       questionLayer.hidden = true;
       questionLayerText.textContent = "";
