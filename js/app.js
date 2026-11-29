@@ -458,7 +458,7 @@ function handleBoardMessage(event) {
   if (message.type === 'socrates.board.lesson-clear') {
     lessonAbort?.abort(); lessonAbort = null
     if (lessonSession?.status === 'discussion') stopAll()
-    lessonSession = null; clearLessonSession(); clearBoardQuestion(); return
+    lessonSession = null; clearLessonSession(); clearBoardQuestion(); postBoardMessage({ type: 'socrates.board.question-history-clear' }); return
   }
   if (message.type === 'socrates.board.voice-start-request') {
     startListeningFromBoard()
@@ -978,7 +978,7 @@ async function loadAvatarAssets() {
   }
 }
 
-function clearConversation() { messages = []; lastPrompt = ''; lastReply = ''; clearBoardQuestion(); el.replay.hidden = true; renderConversation(); el.interim.textContent = '對話已清除。'; el.interimLabel.textContent = '尚未開始'; stopAll() }
+function clearConversation() { messages = []; lastPrompt = ''; lastReply = ''; clearBoardQuestion(); postBoardMessage({ type: 'socrates.board.question-history-clear' }); el.replay.hidden = true; renderConversation(); el.interim.textContent = '對話已清除。'; el.interimLabel.textContent = '尚未開始'; stopAll() }
 
 function rotateAvatar(delta) {
   avatarRotation = (avatarRotation + delta + 360) % 360

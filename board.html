@@ -541,7 +541,6 @@
     #voiceRecordButton:hover { color: #fff; border-color: #0b7072; background: #0b7072; }
     #voiceRecordButton[aria-pressed="true"] { color: #fff; border-color: #b42318; background: #b42318; }
     #voicePauseButton { color: var(--danger); }
-    #voiceStateLabel { max-width: 150px; color: var(--muted); font-size: .76rem; line-height: 1.3; white-space: pre-wrap; }
 
     #questionLayer {
       position: fixed;
@@ -584,6 +583,9 @@
     .question-layer-heading .question-layer-label {
       margin-bottom: 0;
     }
+
+    .question-layer-nav { display: flex; align-items: center; gap: 6px; }
+    .question-layer-nav button { min-width: 70px; height: 32px; padding: 0 8px; font-size: .78rem; }
 
     .question-layer-close {
       min-width: 32px;
@@ -659,7 +661,6 @@
       }
 
       #voiceControls button { min-width: 0; flex: 1 1 0; }
-      #voiceStateLabel { display: none; }
 
       .search-hint {
         top: max(8px, env(safe-area-inset-top));
@@ -795,14 +796,17 @@
       <div class="teacher-guide-actions"><button class="analyze-button" id="teacherGuideSaveBtn" type="button">儲存教師指引</button></div>
     </section>
     <div id="voiceControls" aria-label="語音錄音控制">
-      <button id="voiceRecordButton" type="button" aria-label="開始錄音" aria-pressed="false">🎙 開始錄音</button>
-      <button id="voicePauseButton" type="button" aria-label="暫停錄音" disabled>Ⅱ 暫停錄音</button>
-      <span id="voiceStateLabel" role="status" aria-live="polite">與主頁同步中</span>
+      <button id="voiceRecordButton" type="button" aria-label="收音" aria-pressed="false">🎙 收音</button>
+      <button id="voicePauseButton" type="button" aria-label="暫停收音" disabled>Ⅱ 暫停收音</button>
     </div>
     <section id="questionLayer" aria-label="AI 引導問題" aria-live="polite" hidden>
       <div class="question-layer-heading">
-        <span class="question-layer-label">AI 的問題</span>
-        <button class="question-layer-close" id="questionLayerClose" type="button" title="關閉問題" aria-label="關閉問題">×</button>
+        <span class="question-layer-label" id="questionLayerLabel">AI 的問題｜第 1 題</span>
+        <div class="question-layer-nav" aria-label="AI 問題瀏覽">
+          <button id="questionPrevious" type="button" title="查看上一題" aria-label="查看上一題" disabled>上一題</button>
+          <button id="questionNext" type="button" title="查看下一題" aria-label="查看下一題" disabled>下一題</button>
+          <button class="question-layer-close" id="questionLayerClose" type="button" title="關閉問題" aria-label="關閉問題">×</button>
+        </div>
       </div>
       <p id="questionLayerText"></p>
     </section>
@@ -864,10 +868,12 @@
     const voiceControls = document.getElementById("voiceControls");
     const voiceRecordButton = document.getElementById("voiceRecordButton");
     const voicePauseButton = document.getElementById("voicePauseButton");
-    const voiceStateLabel = document.getElementById("voiceStateLabel");
     const questionLayer = document.getElementById("questionLayer");
+    const questionLayerLabel = document.getElementById("questionLayerLabel");
     const questionLayerText = document.getElementById("questionLayerText");
     const questionLayerClose = document.getElementById("questionLayerClose");
+    const questionPrevious = document.getElementById("questionPrevious");
+    const questionNext = document.getElementById("questionNext");
 
     const MIN_ZOOM = 0.1;
     const MAX_ZOOM = 5;
@@ -1518,9 +1524,23 @@
     }
 
     let activeQuestionId = "";
+    const QUESTION_HISTORY_KEY = "socrates.board.question-history.v1";
+    let questionHistory = loadQuestionHistory();
+    let questionHistoryIndex = questionHistory.length ? questionHistory.length - 1 : -1;
     let searchRequestId = "";
     let searchPending = false;
     let searchItemsData = [];
+
+    function loadQuestionHistory() {
+      try {
+        const value = JSON.parse(window.localStorage.getItem(QUESTION_HISTORY_KEY) || "[]");
+        return Array.isArray(value) ? value.filter((item) => item && item.questionId && item.text).slice(-100) : [];
+      } catch { return []; }
+    }
+
+    function saveQuestionHistory() {
+      try { window.localStorage.setItem(QUESTION_HISTORY_KEY, JSON.stringify(questionHistory.slice(-100))); } catch { /* ignore private mode */ }
+    }
     let lessonApi = null;
     let lessonSession = null;
     let lessonPending = false;
@@ -1671,25 +1691,31 @@
       lessonApi?.clearLessonSession(); lessonSession = null; lessonPending = false; renderLessonSession(); setLessonStatus("本地課堂已清除。", ""); sendToParent({ type: "socrates.board.lesson-clear" });
     }
 
-    function updateVoiceControls(state, detail = "") {
-      const labels = { idle: "待命", listening: "錄音中", thinking: "思考中", speaking: "AI 說話中", "await-tap": "等待開始", error: "語音錯誤" };
+    function updateVoiceControls(state) {
       const active = state === "listening";
       const busy = state === "thinking";
       voiceRecordButton.setAttribute("aria-pressed", String(active));
-      voiceRecordButton.textContent = active ? "🎙 錄音中" : "🎙 開始錄音";
-      voiceRecordButton.setAttribute("aria-label", active ? "錄音中" : "開始錄音");
+      voiceRecordButton.textContent = active ? "🎙 收音中" : "🎙 收音";
+      voiceRecordButton.setAttribute("aria-label", active ? "收音中" : "收音");
       voiceRecordButton.disabled = busy;
       voicePauseButton.disabled = !["listening", "speaking", "thinking"].includes(state);
-      voicePauseButton.textContent = state === "speaking" ? "Ⅱ 停止朗讀" : "Ⅱ 暫停錄音";
-      voicePauseButton.setAttribute("aria-label", state === "speaking" ? "停止朗讀" : "暫停錄音");
-      voiceStateLabel.textContent = detail ? `${labels[state] || state}\n${detail}` : (labels[state] || state || "與主頁同步中");
+      voicePauseButton.textContent = state === "speaking" ? "Ⅱ 停止朗讀" : "Ⅱ 暫停收音";
+      voicePauseButton.setAttribute("aria-label", state === "speaking" ? "停止朗讀" : "暫停收音");
     }
 
     function showQuestionLayer(message) {
       const text = typeof message.text === "string" ? message.text.trim() : "";
       if (!text) return;
-      activeQuestionId = String(message.questionId || "");
-      questionLayerText.textContent = text;
+      const questionId = String(message.questionId || `question-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+      activeQuestionId = questionId;
+      const existingIndex = questionHistory.findIndex((item) => item.questionId === questionId);
+      if (existingIndex >= 0) questionHistoryIndex = existingIndex;
+      else {
+        questionHistory.push({ questionId, text });
+        questionHistoryIndex = questionHistory.length - 1;
+        saveQuestionHistory();
+      }
+      renderQuestionHistoryItem();
       questionLayer.hidden = false;
     }
 
@@ -1698,7 +1724,31 @@
       if (questionId && activeQuestionId && questionId !== activeQuestionId) return;
       activeQuestionId = "";
       questionLayer.hidden = true;
-      questionLayerText.textContent = "";
+    }
+
+    function renderQuestionHistoryItem() {
+      const item = questionHistory[questionHistoryIndex];
+      if (!item) {
+        questionLayer.hidden = true;
+        questionLayerLabel.textContent = "AI 的問題";
+        questionLayerText.textContent = "";
+        questionPrevious.disabled = true;
+        questionNext.disabled = true;
+        return;
+      }
+      activeQuestionId = item.questionId;
+      questionLayerLabel.textContent = `AI 的問題｜第 ${questionHistoryIndex + 1} 題`;
+      questionLayerText.textContent = item.text;
+      questionPrevious.disabled = questionHistoryIndex <= 0;
+      questionNext.disabled = questionHistoryIndex >= questionHistory.length - 1;
+    }
+
+    function clearQuestionHistory() {
+      questionHistory = [];
+      questionHistoryIndex = -1;
+      activeQuestionId = "";
+      saveQuestionHistory();
+      renderQuestionHistoryItem();
     }
 
     function setSearchStatus(text, state = "") {
@@ -1844,6 +1894,10 @@
       }
       if (message.type === "socrates.board.question-hide") {
         hideQuestionLayer(message);
+        return;
+      }
+      if (message.type === "socrates.board.question-history-clear") {
+        clearQuestionHistory();
         return;
       }
       if (message.type === "socrates.board.search-started") {
@@ -3122,16 +3176,25 @@
     teacherGuideCustom.addEventListener("input", updateTeacherGuidePreview);
     voiceRecordButton.addEventListener("click", () => {
       sendToParent({ type: "socrates.board.voice-start-request" });
-      voiceStateLabel.textContent = "正在要求主頁開始錄音…";
     });
     voicePauseButton.addEventListener("click", () => {
       sendToParent({ type: "socrates.board.voice-stop-request" });
-      voiceStateLabel.textContent = "正在要求主頁暫停…";
     });
-    updateVoiceControls("idle", "等待主頁連線");
+    questionPrevious.addEventListener("click", () => {
+      if (questionHistoryIndex <= 0) return;
+      questionHistoryIndex -= 1;
+      renderQuestionHistoryItem();
+      questionLayer.hidden = false;
+    });
+    questionNext.addEventListener("click", () => {
+      if (questionHistoryIndex >= questionHistory.length - 1) return;
+      questionHistoryIndex += 1;
+      renderQuestionHistoryItem();
+      questionLayer.hidden = false;
+    });
+    updateVoiceControls("idle");
     questionLayerClose.addEventListener("click", () => {
       questionLayer.hidden = true;
-      questionLayerText.textContent = "";
     });
     window.addEventListener("message", handleParentMessage);
     window.addEventListener("beforeunload", () => {
