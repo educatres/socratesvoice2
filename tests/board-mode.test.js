@@ -22,3 +22,12 @@ test('whiteboard no longer renders the fixed-board control', async () => {
   assert.equal(html.includes('fixedBoardLabel'), false)
   assert.equal(html.includes('固定白板'), false)
 })
+
+test('whiteboard tools are collapsed behind the activation button by default', async () => {
+  const html = await readFile(new URL('../board.html', import.meta.url), 'utf8')
+  assert.equal(html.includes('id="whiteboardToolsToggle"'), true)
+  assert.equal(html.includes('啟動白板功能'), true)
+  assert.equal(html.includes('id="whiteboardTools" class="whiteboard-tools" hidden'), true)
+  assert.equal(html.includes('aria-controls="whiteboardTools"'), true)
+  assert.equal(html.includes('whiteboardTools.hidden = !isOpening'), true)
+})
