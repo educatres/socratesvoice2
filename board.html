@@ -604,6 +604,30 @@
       white-space: pre-wrap;
     }
 
+    .question-layer-summary {
+      margin: 12px 0 0;
+      padding: 10px 12px;
+      border-left: 4px solid rgba(15, 139, 141, 0.55);
+      border-radius: 6px;
+      color: #344158;
+      background: #f3f8f8;
+      line-height: 1.55;
+      white-space: pre-wrap;
+    }
+
+    .question-layer-items {
+      display: grid;
+      gap: 7px;
+      margin: 12px 0 0;
+      padding: 0 0 0 24px;
+      color: var(--ink);
+      line-height: 1.5;
+    }
+
+    .question-layer-items[hidden] {
+      display: none;
+    }
+
     #questionLayerOptions {
       display: grid;
       gap: 8px;
@@ -757,6 +781,7 @@
         <label for="conversationMode">模式</label>
         <select id="conversationMode" title="切換 AI 對話模式" aria-label="切換 AI 對話模式">
           <option value="socratic">蘇格拉底模式</option>
+          <option value="guided">引導思考／釐清</option>
           <option value="general">一般模式</option>
         </select>
         <span id="fixedBoardLabel">固定白板</span>
@@ -846,6 +871,8 @@
         </div>
       </div>
       <p id="questionLayerText"></p>
+      <p id="questionLayerSummary" class="question-layer-summary" hidden></p>
+      <ul id="questionLayerItems" class="question-layer-items" aria-label="目前整理的思考項目" hidden></ul>
       <ul id="questionLayerOptions" aria-label="回答選項" hidden></ul>
     </section>
     <textarea id="stickyEditor" aria-label="便條內容" hidden></textarea>
@@ -912,6 +939,8 @@
     const questionLayer = document.getElementById("questionLayer");
     const questionLayerLabel = document.getElementById("questionLayerLabel");
     const questionLayerText = document.getElementById("questionLayerText");
+    const questionLayerSummary = document.getElementById("questionLayerSummary");
+    const questionLayerItems = document.getElementById("questionLayerItems");
     const questionLayerOptions = document.getElementById("questionLayerOptions");
     const questionLayerClose = document.getElementById("questionLayerClose");
     const questionPrevious = document.getElementById("questionPrevious");
@@ -1580,7 +1609,15 @@
     function loadQuestionHistory() {
       try {
         const value = JSON.parse(window.localStorage.getItem(QUESTION_HISTORY_KEY) || "[]");
-        return Array.isArray(value) ? value.filter((item) => item && item.questionId && item.text).slice(-100) : [];
+        return Array.isArray(value) ? value.filter((item) => item && item.questionId && (item.text || item.summary || item.items?.length)).map((item) => ({
+          questionId: String(item.questionId),
+          text: String(item.text || ""),
+          options: Array.isArray(item.options) ? item.options : [],
+          summary: String(item.summary || ""),
+          items: Array.isArray(item.items) ? item.items.map((row) => String(row || "").trim()).filter(Boolean).slice(0, 8) : [],
+          phase: String(item.phase || ""),
+          askContinue: item.askContinue === true,
+        })).slice(-100) : [];
       } catch { return []; }
     }
 
@@ -1751,7 +1788,9 @@
 
     function showQuestionLayer(message) {
       const text = typeof message.text === "string" ? message.text.trim() : "";
-      if (!text) return;
+      const summary = typeof message.summary === "string" ? message.summary.trim().slice(0, 800) : "";
+      const items = Array.isArray(message.items) ? message.items.map((item) => String(item || "").trim().slice(0, 240)).filter(Boolean).slice(0, 8) : [];
+      if (!text && !summary && !items.length) return;
       const questionId = String(message.questionId || `question-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
       const options = Array.isArray(message.options) ? message.options
         .map((option) => ({ label: String(option?.label || "").trim().slice(0, 4), text: String(option?.text || "").trim().slice(0, 240) }))
@@ -1760,12 +1799,19 @@
       const existingIndex = questionHistory.findIndex((item) => item.questionId === questionId);
       if (existingIndex >= 0) questionHistoryIndex = existingIndex;
       else {
-        questionHistory.push({ questionId, text, options });
+        questionHistory.push({ questionId, text, options, summary, items, phase: String(message.phase || ""), askContinue: message.askContinue === true });
         questionHistoryIndex = questionHistory.length - 1;
         saveQuestionHistory();
       }
       if (existingIndex >= 0 && options.length) {
         questionHistory[existingIndex].options = options;
+        saveQuestionHistory();
+      }
+      if (existingIndex >= 0 && (summary || items.length || message.phase)) {
+        questionHistory[existingIndex].summary = summary;
+        questionHistory[existingIndex].items = items;
+        questionHistory[existingIndex].phase = String(message.phase || "");
+        questionHistory[existingIndex].askContinue = message.askContinue === true;
         saveQuestionHistory();
       }
       renderQuestionHistoryItem();
@@ -1785,6 +1831,11 @@
         questionLayer.hidden = true;
         questionLayerLabel.textContent = "AI 的問題";
         questionLayerText.textContent = "";
+        questionLayerText.hidden = true;
+        questionLayerSummary.textContent = "";
+        questionLayerSummary.hidden = true;
+        questionLayerItems.replaceChildren();
+        questionLayerItems.hidden = true;
         questionLayerOptions.replaceChildren();
         questionLayerOptions.hidden = true;
         questionPrevious.disabled = true;
@@ -1793,8 +1844,19 @@
         return;
       }
       activeQuestionId = item.questionId;
-      questionLayerLabel.textContent = `AI 的問題｜第 ${questionHistoryIndex + 1} 題`;
+      questionLayerLabel.textContent = item.phase === "complete" ? `AI 的整理｜第 ${questionHistoryIndex + 1} 題` : `AI 的問題｜第 ${questionHistoryIndex + 1} 題`;
       questionLayerText.textContent = item.text;
+      questionLayerText.hidden = !item.text;
+      questionLayerSummary.textContent = item.summary ? `目前整理：${item.summary}` : "";
+      questionLayerSummary.hidden = !item.summary;
+      questionLayerItems.replaceChildren();
+      const items = Array.isArray(item.items) ? item.items : [];
+      items.forEach((value) => {
+        const row = document.createElement("li");
+        row.textContent = value;
+        questionLayerItems.append(row);
+      });
+      questionLayerItems.hidden = items.length === 0;
       questionLayerOptions.replaceChildren();
       const options = Array.isArray(item.options) ? item.options : [];
       options.forEach((option) => {
@@ -1957,7 +2019,7 @@
       if (window.location.origin !== "null" && event.origin !== window.location.origin) return;
       const message = event.data || {};
       if (message.type === "socrates.board.ready-ack") {
-        currentConversationMode = message.mode === "general" ? "general" : "socratic";
+        currentConversationMode = ["general", "guided"].includes(message.mode) ? message.mode : "socratic";
         conversationMode.value = currentConversationMode;
         const analysisSupported = message.analysisSupported !== false;
         parentHasApiKey = Boolean(message.hasApiKey);
@@ -3245,10 +3307,10 @@
     });
 
     conversationMode.addEventListener("change", () => {
-      currentConversationMode = conversationMode.value === "general" ? "general" : "socratic";
+      currentConversationMode = ["general", "guided"].includes(conversationMode.value) ? conversationMode.value : "socratic";
       conversationMode.value = currentConversationMode;
       sendToParent({ type: "socrates.board.mode-change", mode: currentConversationMode });
-      showStatus(currentConversationMode === "general" ? "已切換一般模式。" : "已切換蘇格拉底模式。 ");
+      showStatus(currentConversationMode === "general" ? "已切換一般模式。" : currentConversationMode === "guided" ? "已切換引導思考／釐清模式。" : "已切換蘇格拉底模式。 ");
     });
 
     exportPngBtn.addEventListener("click", () => {

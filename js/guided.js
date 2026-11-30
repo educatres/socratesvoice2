@@ -1,0 +1,61 @@
+import { extractQuestion } from './question.js'
+
+export const GUIDED_PHASES = ['explore', 'clarify', 'confirm', 'complete']
+
+export function createGuidedState() {
+  return { phase: 'explore', summary: '', items: [], question: '', askContinue: false }
+}
+
+function text(value, maxLength = 500) {
+  return String(value || '').replace(/\s+/gu, ' ').trim().slice(0, maxLength)
+}
+
+function parseJson(value) {
+  if (value && typeof value === 'object') return value
+  const raw = String(value || '').trim()
+  if (!raw) return {}
+  const withoutFence = raw.replace(/^```(?:json)?\s*/iu, '').replace(/\s*```$/u, '').trim()
+  try { return JSON.parse(withoutFence) } catch { /* fall through */ }
+  const start = withoutFence.indexOf('{')
+  const end = withoutFence.lastIndexOf('}')
+  if (start >= 0 && end > start) {
+    try { return JSON.parse(withoutFence.slice(start, end + 1)) } catch { /* use text fallback */ }
+  }
+  return {}
+}
+
+function itemRows(value) {
+  const values = Array.isArray(value) ? value : String(value || '').split(/\n+/u)
+  return values.map((item) => text(item, 240).replace(/^[\-•*]\s*/u, '')).filter(Boolean).slice(0, 8)
+}
+
+export function normalizeGuidedReply(value) {
+  const payload = parseJson(value)
+  const raw = typeof value === 'string' ? value : ''
+  const reply = text(payload.reply || payload.text || (Object.keys(payload).length ? '' : raw), 1200)
+  const question = text(payload.question || payload.nextQuestion || extractQuestion(reply), 500)
+  const phase = GUIDED_PHASES.includes(payload.phase) ? payload.phase : (question ? 'clarify' : 'complete')
+  const summary = text(payload.summary || payload.currentSummary, 800)
+  const items = itemRows(payload.items || payload.points || payload.bullets)
+  const askContinue = payload.askContinue === true || payload.shouldAskContinue === true
+    || /要不要(?:我)?(?:繼續|再)?(?:幫你)?(?:整理|釐清|總結)/u.test(question)
+  return {
+    reply: reply || (question ? question : '請再多說一點，讓我幫你釐清目前的想法。'),
+    phase,
+    summary,
+    items,
+    question,
+    askContinue,
+  }
+}
+
+export function guidedStateText(state = createGuidedState()) {
+  const safe = normalizeGuidedReply(state)
+  return JSON.stringify({
+    phase: safe.phase,
+    summary: safe.summary,
+    items: safe.items,
+    question: safe.question,
+    askContinue: safe.askContinue,
+  })
+}

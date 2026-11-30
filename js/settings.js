@@ -46,7 +46,7 @@ export function loadSettings() {
     language: saved.language === 'en-US' ? 'en-US' : 'zh-TW',
     voiceName: typeof saved.voiceName === 'string' ? saved.voiceName : '',
     rate: Number.isFinite(saved.rate) ? Math.min(1.2, Math.max(0.7, saved.rate)) : 0.9,
-    mode: saved.mode === 'general' ? 'general' : 'socratic',
+    mode: ['general', 'guided'].includes(saved.mode) ? saved.mode : 'socratic',
     character: saved.character === 'cat' ? 'cat' : 'human',
     reasoningEffort: ['low', 'medium', 'high'].includes(saved.reasoningEffort) ? saved.reasoningEffort : 'medium',
     searchApiKey: typeof persisted.search === 'string' ? persisted.search : (typeof session.search === 'string' ? session.search : ''),

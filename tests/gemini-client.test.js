@@ -43,3 +43,36 @@ test('whiteboard vision request sends an image message to the configured model',
     globalThis.fetch = oldFetch
   }
 })
+
+test('guided reply sends the current thinking state and requests structured output', async () => {
+  const oldWindow = globalThis.window
+  const oldFetch = globalThis.fetch
+  let request = null
+  globalThis.window = { setTimeout, clearTimeout }
+  globalThis.fetch = async (url, init) => {
+    request = { url, init }
+    return {
+      ok: true,
+      text: async () => JSON.stringify({ choices: [{ message: { content: JSON.stringify({ reply: '我先整理一下。', phase: 'confirm', question: '要不要繼續？', summary: '目前有兩個重點。', items: ['重點一'], askContinue: true }) } }] }),
+    }
+  }
+
+  try {
+    const { generateGuidedReply } = await import(`../js/gemini-client.js?guided-test=${Date.now()}`)
+    const reply = await generateGuidedReply({
+      provider: 'cgu', apiKey: 'sk-secret', baseUrl: 'https://air.cgu.edu.tw/cgullmapi/v1', modelId: 'gemma-4-26b-a4b-it',
+    }, [{ role: 'user', content: '我不知道該怎麼整理這個問題。' }], {
+      guidedState: { phase: 'clarify', summary: '已找到一個線索', items: ['線索一'], question: '下一步？', askContinue: false },
+    })
+    assert.equal(JSON.parse(reply).phase, 'confirm')
+    assert.equal(request.url, 'https://air.cgu.edu.tw/cgullmapi/v1/chat/completions')
+    const body = JSON.parse(request.init.body)
+    assert.equal(body.messages[0].role, 'system')
+    assert.equal(body.messages.at(-1).content.includes('已找到一個線索'), true)
+    assert.equal(body.messages.at(-1).content.includes('我不知道該怎麼整理這個問題。'), true)
+    assert.equal(request.init.body.includes('sk-secret'), false)
+  } finally {
+    globalThis.window = oldWindow
+    globalThis.fetch = oldFetch
+  }
+})

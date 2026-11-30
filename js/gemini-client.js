@@ -2,6 +2,7 @@ import { DEFAULTS, PROVIDERS, providerFor } from './settings.js'
 
 const SOCRATIC_SYSTEM = '你是一位蘇格拉底式 AI 家教。透過引導式問題幫助使用者釐清概念、假設、證據及推理，不急於提供完整答案。每次先簡短回應使用者的想法，再提出一個清楚且具體的問題。語氣自然，適合口語朗讀，每次原則上 50 至 150 個中文字，避免 Markdown、網址及冗長條列。若使用者要求直接解釋，應提供適當說明，不必強制反問。不確定時明確承認，不捏造資訊。'
 const GENERAL_SYSTEM = '你是一位自然、實用的通用 AI 助手。直接回答使用者的問題，必要時提供解釋、步驟或範例，不需要為了維持教學流程而反問。語氣自然，適合口語朗讀，每次原則上 50 至 150 個中文字，避免 Markdown、網址及冗長條列。不確定時明確承認，不捏造資訊。'
+const GUIDED_SYSTEM = '你是一位引導思考與釐清思緒的 AI 教練。你要透過多輪自然對話，協助使用者把問題、想法、依據、疑慮與下一步說清楚；不要急著替使用者下結論。先用 reply 簡短回應並適合語音朗讀，再視情況提出一個問題。當你已掌握幾個重點時，請主動詢問「要不要我繼續幫你整理／總結？」；只有使用者同意或明確要求總結時，才進入完整整理。每次最多提出一個問題，摘要與條列放在結構化欄位，不要在 reply 製作冗長條列。只輸出 JSON，不要 Markdown 或 JSON 以外的文字：{"reply":"可直接朗讀的回覆","phase":"explore|clarify|confirm|complete","question":"下一個問題；沒有就留空","summary":"目前整理；沒有就留空","items":["條列項目"],"askContinue":false}。items 最多 8 項，每項不超過 240 字；summary 不超過 800 字。'
 const VISION_SYSTEM = '你是一位協助老師閱讀學生白板的 AI。你會分析白板截圖中的手寫文字、公式、圖形、箭頭、圈選與便條貼。請只根據看得見的內容回答，不要臆測看不清楚的字；看不清楚時明確標記不確定。以台灣繁體中文回覆，先給摘要，再列出辨識到的內容、可能的推理或錯誤、以及一個適合下一步教學的建議。'
 const CGU_ALLOWED_MODEL_IDS = ['gemma-4-26b-a4b-it', 'gpt-oss:20b', 'gpt-oss-120b']
 
@@ -119,6 +120,27 @@ export async function generateReply(config, messages, { language = 'zh-TW', mode
     const reason = body.candidates?.[0]?.finishReason
     throw new Error(reason ? `模型沒有產生可朗讀的文字（${reason}）。` : '模型已回應，但沒有可讀取的文字內容。')
   }
+  return text.trim()
+}
+
+export async function generateGuidedReply(config, messages, { language = 'zh-TW', guidedState = {}, signal } = {}) {
+  if (!config.apiKey.trim()) throw new Error('請先輸入 API Key。')
+  if (!config.modelId.trim()) throw new Error('請先設定模型 ID。')
+  const languageRule = language === 'en-US' ? '使用英文回覆；question、summary、items 也使用英文。' : '使用台灣繁體中文回覆。'
+  const stateText = JSON.stringify({
+    phase: guidedState.phase || 'explore',
+    summary: guidedState.summary || '',
+    items: Array.isArray(guidedState.items) ? guidedState.items : [],
+    question: guidedState.question || '',
+    askContinue: guidedState.askContinue === true,
+  })
+  const contextualMessages = messages.map((message, index) => index === messages.length - 1 && message.role === 'user'
+    ? { ...message, content: `本輪使用者訊息：\n${message.content}\n\n目前引導狀態（僅供參考，請根據最新訊息更新）：\n${stateText}` }
+    : message)
+  const request = conversationBody(config, contextualMessages, `${GUIDED_SYSTEM}\n${languageRule}`, { temperature: 0.45, maxTokens: 1100 })
+  const body = await requestJson(request.url, request.init, { signal })
+  const text = request.native ? (body.candidates?.[0]?.content?.parts || []).map((part) => part.text || '').join('') : extractResponseText(body)
+  if (!text.trim()) throw new Error('模型已回應，但沒有可讀取的引導思考內容。')
   return text.trim()
 }
 

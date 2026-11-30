@@ -1,5 +1,5 @@
 import { createAvatar } from './avatar.js'
-import { defaultModel, generateReply, generateStructuredText, generateVisionReply, listModels, providerLabel } from './gemini-client.js'
+import { defaultModel, generateGuidedReply, generateReply, generateStructuredText, generateVisionReply, listModels, providerLabel } from './gemini-client.js'
 import { generateSearchQuery, organizeSearchResults, searchItemPrompt, searchWeb } from './search-client.js'
 import { PROVIDERS, clearStoredKey, hasConsent, loadSettings, providerFor, saveConsent, saveSettings, storedApiKey } from './settings.js'
 import { ConversationState, STATES } from './state-machine.js'
@@ -7,6 +7,7 @@ import { createRecognition, recognitionSupported } from './speech-recognition.js
 import { createSpeaker, primeSpeechSynthesis } from './speech-synthesis.js'
 import { createAvatarPlayer } from '../avatar/avatar-player.js'
 import { extractQuestionDetails } from './question.js'
+import { createGuidedState, normalizeGuidedReply } from './guided.js'
 import { clearLessonSession, loadLessonSession, normalizeEvaluation, normalizeTopics, parseModelJson, saveLessonSession, selectLessonChunks } from './lesson.js'
 
 const $ = (id) => document.getElementById(id)
@@ -49,6 +50,7 @@ let pendingBoardFollowUp = null
 let boardFollowUpRunning = false
 let speechEndTimer = 0
 let pendingBoardQuestion = null
+let guidedState = createGuidedState()
 let searchAbort = null
 let searchRequestId = ''
 let searchInFlight = false
@@ -113,8 +115,17 @@ function syncBoardQuestion() {
 }
 
 function showBoardQuestion(reply) {
-  const details = extractQuestionDetails(reply)
-  if (!details.text) {
+  const details = settings.mode === 'guided' && reply && typeof reply === 'object'
+    ? {
+        text: String(reply.question || '').trim(),
+        options: Array.isArray(reply.options) ? reply.options : [],
+        summary: String(reply.summary || '').trim(),
+        items: Array.isArray(reply.items) ? reply.items : [],
+        phase: String(reply.phase || ''),
+        askContinue: reply.askContinue === true,
+      }
+    : { ...extractQuestionDetails(reply), summary: '', items: [], phase: '', askContinue: false }
+  if (!details.text && !details.summary && !details.items.length) {
     pendingBoardQuestion = null
     syncBoardQuestion()
     return
@@ -123,6 +134,10 @@ function showBoardQuestion(reply) {
     questionId: `question-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     text: details.text,
     options: details.options,
+    summary: details.summary,
+    items: details.items.map((item) => String(item || '').trim().slice(0, 240)).filter(Boolean).slice(0, 8),
+    phase: details.phase,
+    askContinue: details.askContinue,
   }
   syncBoardQuestion()
 }
@@ -428,11 +443,12 @@ function handleBoardMessage(event) {
     return
   }
   if (message.type === 'socrates.board.mode-change') {
-    const mode = message.mode === 'general' ? 'general' : 'socratic'
+    const mode = ['general', 'guided'].includes(message.mode) ? message.mode : 'socratic'
     if (settings.mode !== mode) {
       settings = { ...settings, mode }
+      guidedState = createGuidedState()
       avatar.setVariant(mode)
-      if (mode === 'general') clearBoardQuestion()
+      clearBoardQuestion()
       persist()
       updateSettingsForm()
     }
@@ -821,7 +837,7 @@ function renderConversation() {
   el.conversation.replaceChildren()
   for (const message of messages) {
     const article = document.createElement('article'); article.className = `message ${message.role}`
-    const heading = document.createElement('span'); heading.className = 'message-role'; heading.textContent = message.source === 'board' ? '白板分析' : message.role === 'user' ? '你' : '蘇格拉底'
+    const heading = document.createElement('span'); heading.className = 'message-role'; heading.textContent = message.source === 'board' ? '白板分析' : message.source === 'guided' ? '引導思考' : message.role === 'user' ? '你' : '蘇格拉底'
     const text = document.createElement('p'); text.textContent = message.displayContent || message.content
     article.append(heading, text)
     if (message.role === 'assistant') {
@@ -916,9 +932,14 @@ async function submitText(text, session = state.session, turn = state.nextTurn()
   messages = [...messages, userMessage].slice(-20); renderConversation(); el.manual.value = ''; lastPrompt = text.trim(); state.set(STATES.THINKING); el.retry.hidden = true
   activeAbort = new AbortController()
   try {
-    const reply = await generateReply(config(), messages, { language: settings.language, mode: settings.mode, signal: activeAbort.signal })
+    const rawReply = settings.mode === 'guided'
+      ? await generateGuidedReply(config(), messages, { language: settings.language, guidedState, signal: activeAbort.signal })
+      : await generateReply(config(), messages, { language: settings.language, mode: settings.mode, signal: activeAbort.signal })
     if (!state.isCurrent(session, turn)) return
-    messages = [...messages, { role: 'assistant', content: reply }].slice(-20); lastReply = reply; activeSpeakingText = reply; el.replay.hidden = false; renderConversation(); if (settings.mode === 'socratic') showBoardQuestion(reply); else clearBoardQuestion(); state.set(STATES.SPEAKING); speaker.speak(reply); return reply
+    const guidedReply = settings.mode === 'guided' ? normalizeGuidedReply(rawReply) : null
+    const reply = guidedReply?.reply || rawReply
+    if (guidedReply) guidedState = { ...guidedState, ...guidedReply }
+    messages = [...messages, { role: 'assistant', content: reply, ...(settings.mode === 'guided' ? { source: 'guided' } : {}) }].slice(-20); lastReply = reply; activeSpeakingText = reply; el.replay.hidden = false; renderConversation(); if (settings.mode === 'socratic' || settings.mode === 'guided') showBoardQuestion(settings.mode === 'guided' ? guidedReply : reply); else clearBoardQuestion(); state.set(STATES.SPEAKING); speaker.speak(reply); return reply
   } catch (error) {
     if (!state.isCurrent(session, turn)) return
     const message = error instanceof Error ? error.message : '模型請求失敗。'
@@ -1004,7 +1025,7 @@ function clearConversation({ notifyBoard = true } = {}) {
   boardAnalysisAbort?.abort(); boardAnalysisAbort = null; boardAnalysisInFlight = false; pendingBoardFollowUp = null; boardFollowUpRunning = false
   lessonAbort?.abort(); lessonAbort = null; lessonSession = null; clearLessonSession()
   try { CLEARABLE_LOCAL_KEYS.forEach((key) => window.localStorage.removeItem(key)) } catch { /* ignore private mode */ }
-  messages = []; lastPrompt = ''; lastReply = ''; clearBoardQuestion()
+  messages = []; lastPrompt = ''; lastReply = ''; guidedState = createGuidedState(); clearBoardQuestion()
   if (notifyBoard) postBoardMessage({ type: 'socrates.board.clear-all' })
   postBoardMessage({ type: 'socrates.board.question-history-clear' }); el.replay.hidden = true; renderConversation(); el.interim.textContent = '對話已清除。'; el.interimLabel.textContent = '尚未開始'; stopAll()
 }
@@ -1034,7 +1055,7 @@ function handleKeyboard(event) {
 function setupEvents() {
   el.boardToggle.addEventListener('click', openBoard); window.addEventListener('message', handleBoardMessage); el.settingsToggle.addEventListener('click', () => el.settingsPanel.hidden ? openSettings() : closeSettings()); el.settingsClose.addEventListener('click', closeSettings); el.menuToggle.addEventListener('click', () => el.menu.hidden ? openMenu() : closeMenu()); el.menuClose.addEventListener('click', closeMenu)
   el.provider.addEventListener('change', (event) => { selectProvider(event.target.value); notifyBoardSettings() }); el.key.addEventListener('input', () => { settings = { ...settings, apiKey: el.key.value }; models = []; showModels(''); persist(); notifyBoardSettings() }); el.toggleKey.addEventListener('click', () => { const visible = el.key.type === 'text'; el.key.type = visible ? 'password' : 'text'; el.toggleKey.textContent = visible ? '顯示' : '隱藏' }); el.clearKey.addEventListener('click', () => { clearStoredKey(settings.provider); settings = { ...settings, apiKey: '', rememberKey: false }; el.key.value = ''; el.remember.checked = false; persist(); notifyBoardSettings(); showModels('已清除目前 Provider 的 API Key。') }); el.remember.addEventListener('change', () => { settings = { ...settings, rememberKey: el.remember.checked }; persist() }); el.base.addEventListener('change', () => { settings = { ...settings, baseUrl: el.base.value.trim() }; persist() }); el.model.addEventListener('input', () => { settings = { ...settings, modelId: el.model.value.trim() }; persist(); notifyBoardSettings() }); el.reasoning.addEventListener('change', () => { settings = { ...settings, reasoningEffort: el.reasoning.value }; persist() }); el.searchKey.addEventListener('input', () => { settings = { ...settings, searchApiKey: el.searchKey.value }; persist(); notifyBoardSettings() }); el.searchEngineId.addEventListener('input', () => { settings = { ...settings, searchEngineId: el.searchEngineId.value.trim() }; persist(); notifyBoardSettings() }); el.toggleSearchKey.addEventListener('click', () => { const visible = el.searchKey.type === 'text'; el.searchKey.type = visible ? 'password' : 'text'; el.toggleSearchKey.textContent = visible ? '顯示' : '隱藏' }); el.clearSearchKey.addEventListener('click', () => { settings = { ...settings, searchApiKey: '', rememberSearchKey: false }; el.searchKey.value = ''; el.rememberSearchKey.checked = false; persist(); notifyBoardSettings() }); el.rememberSearchKey.addEventListener('change', () => { settings = { ...settings, rememberSearchKey: el.rememberSearchKey.checked }; persist() }); el.testProvider.addEventListener('click', testProvider); el.testConnection.addEventListener('click', testConnection)
-  el.language.addEventListener('change', () => { settings = { ...settings, language: el.language.value, voiceName: '' }; persist(); populateVoices() }); el.voice.addEventListener('change', () => { settings = { ...settings, voiceName: el.voice.value }; persist() }); el.rate.addEventListener('input', () => { settings = { ...settings, rate: Number(el.rate.value) }; el.rateValue.value = el.rate.value; persist() }); el.mode.addEventListener('change', () => { settings = { ...settings, mode: el.mode.value === 'general' ? 'general' : 'socratic' }; avatar.setVariant(settings.mode); if (settings.mode === 'general') clearBoardQuestion(); persist(); notifyBoardSettings() }); el.character.addEventListener('change', () => { settings = { ...settings, character: el.character.value }; avatar.setCharacter(settings.character); persist(); notifyBoardSettings() })
+  el.language.addEventListener('change', () => { settings = { ...settings, language: el.language.value, voiceName: '' }; persist(); populateVoices() }); el.voice.addEventListener('change', () => { settings = { ...settings, voiceName: el.voice.value }; persist() }); el.rate.addEventListener('input', () => { settings = { ...settings, rate: Number(el.rate.value) }; el.rateValue.value = el.rate.value; persist() }); el.mode.addEventListener('change', () => { settings = { ...settings, mode: ['general', 'guided'].includes(el.mode.value) ? el.mode.value : 'socratic' }; guidedState = createGuidedState(); avatar.setVariant(settings.mode); clearBoardQuestion(); persist(); notifyBoardSettings() }); el.character.addEventListener('change', () => { settings = { ...settings, character: el.character.value }; avatar.setCharacter(settings.character); persist(); notifyBoardSettings() })
   el.start.addEventListener('click', primaryAction); el.stop.addEventListener('click', stopAll); el.stopSpeaking.addEventListener('click', () => { stopInterruptMonitoring(); speaker.stop(); state.set(STATES.AWAIT_TAP, '朗讀已停止；按「重新朗讀」或開始說話繼續。') }); el.replay.addEventListener('click', replayLastReply); el.retry.addEventListener('click', retry); el.clearConversation.addEventListener('click', clearConversation); el.menuClearConversation.addEventListener('click', clearConversation); el.sendManual.addEventListener('click', () => { const value = el.manual.value.trim(); if (value) { if (state.state === STATES.SPEAKING) { stopInterruptMonitoring(); speaker.stop() }; clearBoardQuestion(); primeSpeechSynthesis(settings.language); populateVoices(); state.beginSession(); submitText(value, state.session, state.nextTurn()) } }); el.manual.addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') el.sendManual.click() }); el.searchSubmit?.addEventListener('click', submitSearchPrompt); el.searchPrompt?.addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') submitSearchPrompt() })
   el.consentAccept.addEventListener('click', () => { saveConsent(); consentNeeded = false; el.consent.hidden = true; beginListening(false) }); window.addEventListener('keydown', handleKeyboard); window.speechSynthesis?.addEventListener?.('voiceschanged', populateVoices); document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' && (state.state === STATES.LISTENING || state.state === STATES.THINKING || (state.state === STATES.SPEAKING && (!boardWindow || boardWindow.closed)))) stopAll(); else if (document.visibilityState === 'visible' && pendingBoardFollowUp && state.state !== STATES.SPEAKING) runPendingBoardFollowUp() })
 }
