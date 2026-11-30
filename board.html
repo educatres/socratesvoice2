@@ -177,16 +177,6 @@
       line-height: 1;
     }
 
-    .color-control {
-      width: 38px;
-      height: 38px;
-      padding: 3px;
-      border: 1px solid rgba(38, 56, 79, 0.14);
-      border-radius: 7px;
-      background: #fff;
-      cursor: pointer;
-    }
-
     .swatch-row {
       display: flex;
       align-items: center;
@@ -212,31 +202,6 @@
     .color-swatch.active {
       border-color: var(--accent);
       box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 0 0 2px rgba(15, 139, 141, 0.18);
-    }
-
-    .width-control {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      height: 38px;
-      padding: 0 10px;
-      border: 1px solid rgba(38, 56, 79, 0.14);
-      border-radius: 7px;
-      background: #fff;
-      color: var(--muted);
-      white-space: nowrap;
-    }
-
-    .width-control input {
-      width: 108px;
-      accent-color: var(--accent);
-    }
-
-    #widthValue {
-      min-width: 34px;
-      color: var(--ink);
-      text-align: right;
-      font-variant-numeric: tabular-nums;
     }
 
     #status {
@@ -722,29 +687,16 @@
       <div id="whiteboardDrawingTools" class="whiteboard-drawing-tools" hidden>
         <div class="tool-group" aria-label="繪圖工具">
           <button class="icon-button active" type="button" data-tool="pen" title="筆刷" aria-label="筆刷">✎</button>
-          <button class="icon-button" type="button" data-tool="eraser" title="橡皮擦" aria-label="橡皮擦">⌫</button>
           <button class="icon-button" type="button" data-tool="strokeEraser" title="筆畫橡皮擦" aria-label="筆畫橡皮擦">⌧</button>
           <button class="icon-button" type="button" data-tool="select" title="選擇筆畫" aria-label="選擇筆畫">☝</button>
-          <button class="icon-button" type="button" data-tool="line" title="直線" aria-label="直線">╱</button>
-          <button class="icon-button" type="button" data-tool="rect" title="長方形" aria-label="長方形">□</button>
-          <button class="icon-button" type="button" data-tool="circle" title="圓形" aria-label="圓形">○</button>
-          <button class="icon-button" type="button" data-tool="ellipse" title="橢圓形" aria-label="橢圓形">◯</button>
         </div>
 
         <div class="tool-group" aria-label="筆觸設定">
-          <input class="color-control" id="colorPicker" type="color" value="#172033" title="顏色" aria-label="顏色">
           <div class="swatch-row" aria-label="快速顏色">
-            <button class="color-swatch active" type="button" data-color="#172033" style="--swatch-color: #172033" title="黑色" aria-label="黑色"></button>
+            <button class="color-swatch active" type="button" data-color="#dc2626" style="--swatch-color: #dc2626" title="紅色" aria-label="紅色"></button>
             <button class="color-swatch" type="button" data-color="#1d4ed8" style="--swatch-color: #1d4ed8" title="藍色" aria-label="藍色"></button>
-            <button class="color-swatch" type="button" data-color="#dc2626" style="--swatch-color: #dc2626" title="紅色" aria-label="紅色"></button>
             <button class="color-swatch" type="button" data-color="#15803d" style="--swatch-color: #15803d" title="綠色" aria-label="綠色"></button>
-            <button class="color-swatch" type="button" data-color="#7e22ce" style="--swatch-color: #7e22ce" title="紫色" aria-label="紫色"></button>
           </div>
-          <label class="width-control" title="粗細">
-            粗細
-            <input id="widthSlider" type="range" min="1" max="60" value="4" aria-label="粗細">
-            <span id="widthValue">4px</span>
-          </label>
           <button class="icon-button active" id="smoothToggleBtn" type="button" title="筆跡平滑" aria-label="筆跡平滑" aria-pressed="true">≈</button>
         </div>
       </div>
@@ -879,9 +831,6 @@
     const whiteboardDrawingTools = document.getElementById("whiteboardDrawingTools");
     const whiteboardToolsToggle = document.getElementById("whiteboardToolsToggle");
     const whiteboardTools = document.getElementById("whiteboardTools");
-    const colorPicker = document.getElementById("colorPicker");
-    const widthSlider = document.getElementById("widthSlider");
-    const widthValue = document.getElementById("widthValue");
     const smoothToggleBtn = document.getElementById("smoothToggleBtn");
     const undoBtn = document.getElementById("undoBtn");
     const deleteSelectedBtn = document.getElementById("deleteSelectedBtn");
@@ -955,6 +904,8 @@
     const AUTOSAVE_KEY = "infinite-whiteboard.autosave.v1";
     const AUTOSAVE_DELAY = 250;
     const PINCH_ZOOM_DEADZONE = 0.015;
+    const DEFAULT_STROKE_COLOR = "#dc2626";
+    const DEFAULT_STROKE_WIDTH = 4;
     const SHAPE_TOOLS = new Set(["line", "rect", "circle", "ellipse"]);
 
     const viewport = {
@@ -967,6 +918,7 @@
     let undoStack = [];
     let redoStack = [];
     let activeTool = "pen";
+    let strokeColor = DEFAULT_STROKE_COLOR;
     let stickyColor = DEFAULT_STICKY_COLOR;
     let smoothStrokes = true;
     let activePointers = new Map();
@@ -1512,7 +1464,7 @@
     }
 
     function updateActiveSwatch() {
-      const selectedColor = colorPicker.value.toLowerCase();
+      const selectedColor = strokeColor.toLowerCase();
       for (const swatch of toolbar.querySelectorAll("[data-color]")) {
         swatch.classList.toggle("active", swatch.dataset.color.toLowerCase() === selectedColor);
       }
@@ -1535,8 +1487,8 @@
           zoom: viewport.zoom
         },
         settings: {
-          color: colorPicker.value,
-          width: Number(widthSlider.value),
+          color: strokeColor,
+          width: DEFAULT_STROKE_WIDTH,
           stickyColor,
           smoothStrokes
         },
@@ -2262,13 +2214,8 @@
         viewport.zoom = 1;
 
         if (data.settings) {
-          if (typeof data.settings.color === "string" && /^#[0-9a-f]{6}$/i.test(data.settings.color)) {
-            colorPicker.value = data.settings.color;
-          }
-
-          if (Number.isFinite(data.settings.width)) {
-            widthSlider.value = String(clamp(data.settings.width, Number(widthSlider.min), Number(widthSlider.max)));
-            widthValue.textContent = widthSlider.value + "px";
+          if (["#dc2626", "#1d4ed8", "#15803d"].includes(String(data.settings.color || "").toLowerCase())) {
+            strokeColor = String(data.settings.color).toLowerCase();
           }
 
           if (typeof data.settings.stickyColor === "string" && /^#[0-9a-f]{6}$/i.test(data.settings.stickyColor)) {
@@ -2965,8 +2912,8 @@
         currentStroke = {
           id: newId("stroke"),
           type: activeTool === "pen" ? "freehand" : "eraser",
-          color: colorPicker.value,
-          width: Number(widthSlider.value),
+          color: strokeColor,
+          width: DEFAULT_STROKE_WIDTH,
           points: [world]
         };
         requestRedraw();
@@ -2977,8 +2924,8 @@
         previewShape = {
           id: newId("stroke"),
           type: activeTool,
-          color: colorPicker.value,
-          width: Number(widthSlider.value),
+          color: strokeColor,
+          width: DEFAULT_STROKE_WIDTH,
           start: world,
           end: world
         };
@@ -3233,21 +3180,11 @@
 
       const swatch = event.target.closest("[data-color]");
       if (swatch) {
-        colorPicker.value = swatch.dataset.color;
+        strokeColor = swatch.dataset.color;
         updateActiveSwatch();
         scheduleAutosave();
       }
 
-    });
-
-    colorPicker.addEventListener("input", () => {
-      updateActiveSwatch();
-      scheduleAutosave();
-    });
-
-    widthSlider.addEventListener("input", () => {
-      widthValue.textContent = widthSlider.value + "px";
-      scheduleAutosave();
     });
 
     smoothToggleBtn.addEventListener("click", () => {

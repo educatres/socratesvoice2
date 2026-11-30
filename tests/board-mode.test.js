@@ -51,3 +51,17 @@ test('clearing the whiteboard conversation also clears the AI-message history im
   assert.ok(clearHandler.includes('clearQuestionHistory();'))
   assert.equal(html.includes('socrates.board.question-history-clear'), true)
 })
+
+test('whiteboard drawing toolbar keeps only pen, stroke eraser, selection, and three colors', async () => {
+  const html = await readFile(new URL('../board.html', import.meta.url), 'utf8')
+  assert.equal(html.includes('id="colorPicker"'), false)
+  assert.equal(html.includes('id="widthSlider"'), false)
+  assert.equal(html.includes('id="widthValue"'), false)
+  for (const tool of ['eraser', 'line', 'rect', 'circle', 'ellipse']) {
+    assert.equal(html.includes(`data-tool="${tool}"`), false)
+  }
+  assert.equal((html.match(/data-color="#/g) || []).length, 3)
+  assert.equal(html.includes('data-color="#dc2626"'), true)
+  assert.equal(html.includes('data-color="#1d4ed8"'), true)
+  assert.equal(html.includes('data-color="#15803d"'), true)
+})
