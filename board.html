@@ -857,15 +857,15 @@
     </section>
     <div id="voiceControls" aria-label="語音錄音控制">
       <button id="voiceToggleButton" type="button" aria-label="收音" aria-pressed="false">🎙 收音</button>
-      <button id="voiceQuestionButton" type="button" aria-label="顯示提問" disabled>？ 顯示提問</button>
+      <button id="voiceQuestionButton" type="button" aria-label="顯示AI的訊息" disabled>？ 顯示AI的訊息</button>
     </div>
-    <section id="questionLayer" aria-label="AI 引導問題" aria-live="polite" hidden>
+    <section id="questionLayer" aria-label="AI訊息" aria-live="polite" hidden>
       <div class="question-layer-heading">
-        <span class="question-layer-label" id="questionLayerLabel">AI 的問題｜第 1 題</span>
+        <span class="question-layer-label" id="questionLayerLabel">AI訊息｜第 1 則</span>
         <div class="question-layer-nav" aria-label="AI 問題瀏覽">
           <button id="questionPrevious" type="button" title="查看上一題" aria-label="查看上一題" disabled>上一題</button>
           <button id="questionNext" type="button" title="查看下一題" aria-label="查看下一題" disabled>下一題</button>
-          <button class="question-layer-close" id="questionLayerClose" type="button" title="關閉問題" aria-label="關閉問題">×</button>
+          <button class="question-layer-close" id="questionLayerClose" type="button" title="關閉AI訊息" aria-label="關閉AI訊息">×</button>
         </div>
       </div>
       <p id="questionLayerText"></p>
@@ -1835,7 +1835,7 @@
       const item = questionHistory[questionHistoryIndex];
       if (!item) {
         questionLayer.hidden = true;
-        questionLayerLabel.textContent = "AI 的問題";
+        questionLayerLabel.textContent = "AI訊息";
         questionLayerText.textContent = "";
         questionLayerText.hidden = true;
         questionLayerSummary.textContent = "";
@@ -1850,7 +1850,7 @@
         return;
       }
       activeQuestionId = item.questionId;
-      questionLayerLabel.textContent = item.phase === "complete" ? `AI 的整理｜第 ${questionHistoryIndex + 1} 題` : `AI 的問題｜第 ${questionHistoryIndex + 1} 題`;
+      questionLayerLabel.textContent = `AI訊息｜第 ${questionHistoryIndex + 1} 則`;
       questionLayerText.textContent = item.text;
       questionLayerText.hidden = !item.text;
       questionLayerSummary.textContent = item.summary ? `目前整理：${item.summary}` : "";
