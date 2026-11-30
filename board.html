@@ -746,28 +746,31 @@
       </div>
 
       <div id="whiteboardTools" class="whiteboard-tools" hidden>
-        <div class="tool-group" aria-label="白板操作">
+        <div class="tool-group" aria-label="白板繪圖操作">
           <button class="icon-button" id="undoBtn" type="button" title="返回上一步" aria-label="返回上一步" disabled>↶</button>
           <button class="icon-button danger" id="deleteSelectedBtn" type="button" title="刪除所選" aria-label="刪除所選" disabled>⌦</button>
           <button class="icon-button danger" id="clearBtn" type="button" title="清除白板" aria-label="清除白板">×</button>
           <button class="icon-button" id="exportPngBtn" type="button" title="匯出 PNG" aria-label="匯出 PNG">⇩</button>
           <button class="icon-button" id="exportJsonBtn" type="button" title="匯出 JSON" aria-label="匯出 JSON">{}</button>
           <button class="icon-button" id="importJsonBtn" type="button" title="匯入 JSON" aria-label="匯入 JSON">⇧</button>
-          <button class="analyze-button" id="analyzeBtn" type="button" title="送出目前白板畫面給 AI 分析" aria-label="送出目前白板畫面給 AI 分析">✦ AI 分析</button>
-          <button class="analyze-button" id="searchBtn" type="button" title="搜尋網路並由 AI 整理" aria-label="搜尋網路並由 AI 整理">⌕ 網路搜尋</button>
-          <button class="analyze-button" id="lessonBtn" type="button" title="上傳課程講義並開始蘇格拉底討論" aria-label="上傳課程講義並開始蘇格拉底討論">▤ 課程講義</button>
-          <button class="analyze-button" id="teacherGuideBtn" type="button" title="設定教師提問指引" aria-label="設定教師提問指引">☷ 教師指引</button>
-          <button class="analyze-button danger" id="clearConversationBtn" type="button" title="清除聊天、AI 問題與白板內容" aria-label="清除聊天、AI 問題與白板內容">⌫ 清除對話</button>
         </div>
+      </div>
 
-        <div class="tool-group" aria-label="白板模式">
-          <label for="conversationMode">模式</label>
-          <select id="conversationMode" title="切換 AI 對話模式" aria-label="切換 AI 對話模式">
-            <option value="socratic">蘇格拉底模式</option>
-            <option value="guided">引導思考／釐清</option>
-            <option value="general">一般模式</option>
-          </select>
-        </div>
+      <div class="tool-group" aria-label="AI 與互動功能">
+        <button class="analyze-button" id="analyzeBtn" type="button" title="送出目前白板畫面給 AI 分析" aria-label="送出目前白板畫面給 AI 分析">✦ AI 分析</button>
+        <button class="analyze-button" id="searchBtn" type="button" title="搜尋網路並由 AI 整理" aria-label="搜尋網路並由 AI 整理">⌕ 網路搜尋</button>
+        <button class="analyze-button" id="lessonBtn" type="button" title="上傳課程講義並開始蘇格拉底討論" aria-label="上傳課程講義並開始蘇格拉底討論">▤ 課程講義</button>
+        <button class="analyze-button" id="teacherGuideBtn" type="button" title="設定教師提問指引" aria-label="設定教師提問指引">☷ 教師指引</button>
+        <button class="analyze-button danger" id="clearConversationBtn" type="button" title="清除聊天、AI 問題與白板內容" aria-label="清除聊天、AI 問題與白板內容">⌫ 清除對話</button>
+      </div>
+
+      <div class="tool-group" aria-label="白板模式">
+        <label for="conversationMode">模式</label>
+        <select id="conversationMode" title="切換 AI 對話模式" aria-label="切換 AI 對話模式">
+          <option value="socratic">蘇格拉底模式</option>
+          <option value="guided">引導思考／釐清</option>
+          <option value="general">一般模式</option>
+        </select>
       </div>
     </div>
 
