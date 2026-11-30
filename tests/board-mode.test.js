@@ -26,7 +26,7 @@ test('whiteboard no longer renders the fixed-board control', async () => {
 test('whiteboard drawing tools are collapsed while AI interaction tools stay visible', async () => {
   const html = await readFile(new URL('../board.html', import.meta.url), 'utf8')
   assert.equal(html.includes('id="whiteboardToolsToggle"'), true)
-  assert.equal(html.includes('啟動白板功能'), true)
+  assert.equal(html.includes('啟用白板'), true)
   assert.equal(html.includes('id="whiteboardDrawingTools" class="whiteboard-drawing-tools" hidden'), true)
   assert.equal(html.includes('id="whiteboardTools" class="whiteboard-tools" hidden'), true)
   assert.equal(html.includes('aria-controls="whiteboardDrawingTools whiteboardTools"'), true)

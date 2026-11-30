@@ -702,7 +702,7 @@
       </div>
 
       <div class="tool-group whiteboard-tools-toggle">
-        <button id="whiteboardToolsToggle" type="button" aria-expanded="false" aria-controls="whiteboardDrawingTools whiteboardTools">⚙ 啟動白板功能</button>
+        <button id="whiteboardToolsToggle" type="button" aria-expanded="false" aria-controls="whiteboardDrawingTools whiteboardTools">⚙ 啟用白板</button>
       </div>
 
       <div id="whiteboardTools" class="whiteboard-tools" hidden>
@@ -3202,8 +3202,8 @@
       whiteboardDrawingTools.hidden = !isOpening;
       whiteboardTools.hidden = !isOpening;
       whiteboardToolsToggle.setAttribute("aria-expanded", String(isOpening));
-      whiteboardToolsToggle.textContent = isOpening ? "⚙ 收起白板功能" : "⚙ 啟動白板功能";
-      whiteboardToolsToggle.setAttribute("aria-label", isOpening ? "收起白板功能" : "啟動白板功能");
+      whiteboardToolsToggle.textContent = isOpening ? "⚙ 收起白板" : "⚙ 啟用白板";
+      whiteboardToolsToggle.setAttribute("aria-label", isOpening ? "收起白板" : "啟用白板");
     });
 
     undoBtn.addEventListener("click", undoLastAction);
