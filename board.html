@@ -720,9 +720,15 @@
         <button class="analyze-button" id="searchBtn" type="button" title="搜尋網路並由 AI 整理" aria-label="搜尋網路並由 AI 整理">⌕ 網路搜尋</button>
         <button class="analyze-button" id="lessonBtn" type="button" title="上傳課程講義並開始蘇格拉底討論" aria-label="上傳課程講義並開始蘇格拉底討論">▤ 課程講義</button>
         <button class="analyze-button" id="teacherGuideBtn" type="button" title="設定教師提問指引" aria-label="設定教師提問指引">☷ 教師指引</button>
+        <button class="analyze-button danger" id="clearConversationBtn" type="button" title="清除聊天、AI 問題與白板內容" aria-label="清除聊天、AI 問題與白板內容">⌫ 清除對話</button>
       </div>
 
       <div class="tool-group" aria-label="白板模式">
+        <label for="conversationMode">模式</label>
+        <select id="conversationMode" title="切換 AI 對話模式" aria-label="切換 AI 對話模式">
+          <option value="socratic">蘇格拉底模式</option>
+          <option value="general">一般模式</option>
+        </select>
         <span id="fixedBoardLabel">固定白板</span>
       </div>
     </div>
@@ -866,6 +872,8 @@
     const teacherGuideCustom = document.getElementById("teacherGuideCustom");
     const teacherGuidePreview = document.getElementById("teacherGuidePreview");
     const teacherGuideSaveBtn = document.getElementById("teacherGuideSaveBtn");
+    const clearConversationBtn = document.getElementById("clearConversationBtn");
+    const conversationMode = document.getElementById("conversationMode");
     const voiceControls = document.getElementById("voiceControls");
     const voiceRecordButton = document.getElementById("voiceRecordButton");
     const voicePauseButton = document.getElementById("voicePauseButton");
@@ -937,6 +945,10 @@
     let layerDirty = true;
     let layerCanvas = document.createElement("canvas");
     let layerCtx = layerCanvas.getContext("2d");
+    let currentConversationMode = "socratic";
+    let parentHasApiKey = false;
+    let parentAnalysisSupported = false;
+    let parentSearchConfigured = false;
 
     function cssWidth() {
       return canvas.clientWidth || window.innerWidth;
@@ -1890,13 +1902,22 @@
       if (window.location.origin !== "null" && event.origin !== window.location.origin) return;
       const message = event.data || {};
       if (message.type === "socrates.board.ready-ack") {
+        currentConversationMode = message.mode === "general" ? "general" : "socratic";
+        conversationMode.value = currentConversationMode;
         const analysisSupported = message.analysisSupported !== false;
+        parentHasApiKey = Boolean(message.hasApiKey);
+        parentAnalysisSupported = analysisSupported;
+        parentSearchConfigured = message.searchConfigured !== false;
         analyzeBtn.disabled = !message.hasApiKey || !analysisSupported;
         searchBtn.disabled = !message.hasApiKey || message.searchConfigured === false;
         analysisModel.textContent = message.hasApiKey ? `模型：${message.modelId || "已設定"}` : "主頁尚未設定 API Key";
         if (!message.hasApiKey) setAnalysisResult("請先回到主頁的設定面板輸入 API Key。", "error");
         else if (!analysisSupported) setAnalysisResult("白板分析目前需要主頁選用 CGU 的 gemma-4-26b-a4b-it。", "error");
         if (!message.searchConfigured) setSearchStatus("請先在主頁設定 Google 搜尋 API Key 與搜尋引擎 ID（CX）。", "error");
+        return;
+      }
+      if (message.type === "socrates.board.clear-all") {
+        clearAllLocalData();
         return;
       }
       if (message.type === "socrates.board.question-show") {
@@ -2054,6 +2075,51 @@
       } catch (error) {
         console.warn("無法自動儲存白板。", error);
       }
+    }
+
+    function resetBoardCanvas() {
+      clearTimeout(autosaveTimer);
+      strokes = [];
+      undoStack = [];
+      redoStack = [];
+      selectedStrokeId = null;
+      editingStickyId = null;
+      editingStickyOriginal = null;
+      stickyEditor.value = "";
+      stickyEditor.style.display = "none";
+      cancelDrawing();
+      markLayerDirty();
+      requestRedraw();
+      updateUndoButton();
+      try { localStorage.removeItem(AUTOSAVE_KEY); } catch { /* ignore private mode */ }
+    }
+
+    function clearAllLocalData() {
+      resetBoardCanvas();
+      questionHistory = [];
+      questionHistoryIndex = -1;
+      activeQuestionId = "";
+      try {
+        localStorage.removeItem(QUESTION_HISTORY_KEY);
+        localStorage.removeItem("socrates.lesson.session.v1");
+        localStorage.removeItem(TEACHER_GUIDE_DRAFT_KEY);
+      } catch { /* ignore private mode */ }
+      renderQuestionHistoryItem();
+      analysisPanel.hidden = true;
+      searchPanel.hidden = true;
+      lessonPanel.hidden = true;
+      teacherGuidePanel.hidden = true;
+      setAnalysisPending(false);
+      analyzeBtn.disabled = !parentHasApiKey || !parentAnalysisSupported;
+      searchBtn.disabled = !parentHasApiKey || !parentSearchConfigured;
+      setAnalysisResult("按下工具列的「AI 分析」後，會擷取目前白板畫面並送到模型。");
+      searchItems.replaceChildren();
+      searchItemsData = [];
+      searchPending = false;
+      lessonSession = null;
+      lessonPending = false;
+      setSearchHint("", false);
+      showStatus("對話、AI 問題與白板內容已清除。API Key 保留。 ");
     }
 
     function loadBoardFromLocalStorage() {
@@ -3113,6 +3179,23 @@
       }
     });
 
+    clearConversationBtn.addEventListener("click", () => {
+      if (!confirm("確定要清除聊天記錄、AI 問題、講義課堂與整個白板嗎？API Key 會保留。")) return;
+      if (window.opener && !window.opener.closed) {
+        sendToParent({ type: "socrates.board.clear-all-request" });
+        showStatus("正在清除主頁與白板資料…");
+      } else {
+        clearAllLocalData();
+      }
+    });
+
+    conversationMode.addEventListener("change", () => {
+      currentConversationMode = conversationMode.value === "general" ? "general" : "socratic";
+      conversationMode.value = currentConversationMode;
+      sendToParent({ type: "socrates.board.mode-change", mode: currentConversationMode });
+      showStatus(currentConversationMode === "general" ? "已切換一般模式。" : "已切換蘇格拉底模式。 ");
+    });
+
     exportPngBtn.addEventListener("click", () => {
       const link = document.createElement("a");
       link.href = canvas.toDataURL("image/png");
@@ -3354,6 +3437,7 @@
     } else {
       analyzeBtn.disabled = true;
       searchBtn.disabled = true;
+      conversationMode.disabled = true;
       analysisModel.textContent = "請從主頁開啟白板";
       setSearchStatus("請從 Socrates Voice AI 主頁開啟白板。", "error");
     }

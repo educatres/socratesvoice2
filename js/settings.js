@@ -12,6 +12,7 @@ export const DEFAULTS = {
 
 const CONFIG_KEY = 'socrates-voice.config.v1'
 const SESSION_KEYS = 'socrates-voice.api-keys.session.v1'
+const PERSISTED_KEYS = 'socrates-voice.api-keys.local.v1'
 const CONSENT_KEY = 'socrates-voice.consent.v1'
 
 function readJson(storage, key, fallback) {
@@ -24,18 +25,21 @@ function readJson(storage, key, fallback) {
 export function providerFor(id) { return PROVIDERS.find((item) => item.id === id) || PROVIDERS[2] }
 
 export function storedApiKey(providerId) {
-  const keys = readJson(window.sessionStorage, SESSION_KEYS, {})
-  return typeof keys[providerId] === 'string' ? keys[providerId] : ''
+  const persisted = readJson(window.localStorage, PERSISTED_KEYS, {})
+  if (typeof persisted[providerId] === 'string') return persisted[providerId]
+  const session = readJson(window.sessionStorage, SESSION_KEYS, {})
+  return typeof session[providerId] === 'string' ? session[providerId] : ''
 }
 
 export function loadSettings() {
   const saved = readJson(window.localStorage, CONFIG_KEY, {})
   const id = PROVIDERS.some((provider) => provider.id === saved.provider) ? saved.provider : 'google'
   const provider = providerFor(id)
-  const keys = readJson(window.sessionStorage, SESSION_KEYS, {})
+  const persisted = readJson(window.localStorage, PERSISTED_KEYS, {})
+  const session = readJson(window.sessionStorage, SESSION_KEYS, {})
   return {
     provider: id,
-    apiKey: typeof keys[id] === 'string' ? keys[id] : '',
+    apiKey: typeof persisted[id] === 'string' ? persisted[id] : (typeof session[id] === 'string' ? session[id] : ''),
     baseUrl: typeof saved.baseUrl === 'string' && saved.baseUrl ? saved.baseUrl : provider.defaultBaseUrl,
     modelId: typeof saved.modelId === 'string' && saved.modelId ? saved.modelId : DEFAULTS[id] || '',
     rememberKey: saved.rememberKey === true,
@@ -45,7 +49,7 @@ export function loadSettings() {
     mode: saved.mode === 'general' ? 'general' : 'socratic',
     character: saved.character === 'cat' ? 'cat' : 'human',
     reasoningEffort: ['low', 'medium', 'high'].includes(saved.reasoningEffort) ? saved.reasoningEffort : 'medium',
-    searchApiKey: typeof keys.search === 'string' ? keys.search : '',
+    searchApiKey: typeof persisted.search === 'string' ? persisted.search : (typeof session.search === 'string' ? session.search : ''),
     searchEngineId: typeof saved.searchEngineId === 'string' ? saved.searchEngineId : '',
     rememberSearchKey: saved.rememberSearchKey === true,
   }
@@ -67,6 +71,14 @@ export function saveSettings(settings) {
     else delete keys.search
     window.sessionStorage.setItem(SESSION_KEYS, JSON.stringify(keys))
   } catch { /* private mode: memory only */ }
+  try {
+    const keys = readJson(window.localStorage, PERSISTED_KEYS, {})
+    if (settings.rememberKey && settings.apiKey) keys[settings.provider] = settings.apiKey
+    else delete keys[settings.provider]
+    if (settings.rememberSearchKey && settings.searchApiKey) keys.search = settings.searchApiKey
+    else delete keys.search
+    window.localStorage.setItem(PERSISTED_KEYS, JSON.stringify(keys))
+  } catch { /* private mode: memory only */ }
 }
 
 export function clearStoredKey(providerId) {
@@ -74,6 +86,11 @@ export function clearStoredKey(providerId) {
     const keys = readJson(window.sessionStorage, SESSION_KEYS, {})
     delete keys[providerId]
     window.sessionStorage.setItem(SESSION_KEYS, JSON.stringify(keys))
+  } catch { /* ignore storage errors */ }
+  try {
+    const keys = readJson(window.localStorage, PERSISTED_KEYS, {})
+    delete keys[providerId]
+    window.localStorage.setItem(PERSISTED_KEYS, JSON.stringify(keys))
   } catch { /* ignore storage errors */ }
 }
 

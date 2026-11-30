@@ -20,14 +20,14 @@
 - AI 回覆下方提供「朗讀這段」，直接呼叫 iPhone Safari 的 `window.speechSynthesis`／`SpeechSynthesisUtterance`，不使用外部 TTS API。
 - 獨立固定白板分頁：可使用筆刷與形狀；取消便條貼、無邊際平移與縮放，按「✦ AI 分析」後以較小快照交給 CGU Gemma 判讀。
 - 白板右下角提供與主頁同步的「收音／暫停收音」控制，以及「顯示提問」按鈕，可重新顯示最近一題已關閉的 AI 問題。
-- 白板以 `postMessage` 與主頁溝通；API Key 留在主頁的工作階段，不放入白板 URL 或白板資料。
+- 白板以 `postMessage` 與主頁溝通；API Key 留在主頁，不放入白板 URL 或白板資料。白板可切換蘇格拉底／一般模式，並可一鍵清除聊天、AI 問題、講義課堂與白板內容（保留 API Key）。
 - AI 網路搜尋：使用者可從語音／文字或白板搜尋面板提出搜尋要求；AI 先產生關鍵詞，再透過 Google Programmable Search JSON API 取得結果並整理成白板卡片。點選卡片後，AI 會把該筆摘要、來源與目前對話脈絡帶回主對話。
 - 課程講義討論：白板可開啟可關閉的浮動區塊，上傳文字層 PDF、TXT、MD；PDF 使用本地打包的 PDF.js 抽取文字，掃描影像 PDF 不做 OCR。LLM 依講義自行決定提問主題數量，蘇格拉底提問可跳題；手動結束後產生各主題完整度，未觸及主題留白。
 - 講義、抽取文字、主題、對話與評量結果會保存於 `localStorage`，重新整理後可恢復目前課堂；API Key 不寫入教材資料。
 - 講義討論中的語音／文字輸入會先交由 LLM 參照講義修正可能的同音字、專有名詞與標點，再進入蘇格拉底回合；原始轉錄仍保留在課堂資料中。
 - 白板提供「教師指引」面板，可套用概念提問、問題本質、適時提供提示答案、取捨探討等 system-prompt 範例，也可加入自訂指引。
 - 最近 10 輪對話（最多 20 則訊息）；蘇格拉底模式及一般對話模式。
-- API Key 預設只在記憶體；只有使用者勾選保存時才寫入 `sessionStorage`，永不使用 `localStorage` 保存 Key。其他 UI 設定可保存在 localStorage。
+- API Key 預設只在記憶體；使用者勾選「記住此瀏覽器」後會寫入該來源的 `localStorage`，不同 Provider 分開保存。未勾選時只保留目前工作階段；純前端保存仍有共用裝置與 XSS 風險。
 - 首次使用的語音／資料外送告知；頁面離開前景會停止收音、朗讀與模型請求。
 
 ## 本機測試
@@ -56,7 +56,7 @@ npm test
 1. 在 Google AI Studio 的 API keys 頁面建立金鑰，或使用你有權限的 OpenAI／xAI／CGU 金鑰。
 2. 在設定中選 Provider、貼上 Key，確認 Base URL 與模型 ID。
 3. 按「測試 Key 並讀取模型」；若服務不支援列舉模型，可直接填入模型 ID，再按「測試模型連線」。
-4. 需要跨重新整理保存時，明確勾選「在此瀏覽器保存此 Provider 的 Key」。此選項使用 `sessionStorage`，關閉分頁後通常會清除；不同 Provider 的 Key 分開保存。
+4. 需要跨重新整理與關閉分頁保存時，明確勾選「記住此瀏覽器的 Provider Key」。不同 Provider 的 Key 分開保存；取消勾選或按清除會移除該 Provider 的保存值。
 
 Google AI Studio 預設使用 `gemini-flash-lite-latest`。原生 Google endpoint 使用 `x-goog-api-key` header；OpenAI 相容 endpoint 與其他 Provider 使用 `Authorization: Bearer`。瀏覽器是否允許某個自訂 endpoint 的 CORS，取決於該服務本身。CGU 的 Luna 模型依參考專案走 `/responses`，其他 CGU 模型走 `/chat/completions`。
 

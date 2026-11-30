@@ -1,6 +1,7 @@
 import { DEFAULTS, PROVIDERS, providerFor } from './settings.js'
 
-const DEFAULT_SYSTEM = '你是一位蘇格拉底式 AI 家教。以使用者選定的語言回覆，預設使用台灣繁體中文。透過引導式問題幫助使用者釐清概念、假設、證據及推理，不急於提供完整答案。每次先簡短回應使用者的想法，再提出一個清楚且具體的問題。語氣自然，適合口語朗讀，每次原則上 50 至 150 個中文字，避免 Markdown、網址及冗長條列。若使用者要求直接解釋，應提供適當說明，不必強制反問。不確定時明確承認，不捏造資訊。'
+const SOCRATIC_SYSTEM = '你是一位蘇格拉底式 AI 家教。透過引導式問題幫助使用者釐清概念、假設、證據及推理，不急於提供完整答案。每次先簡短回應使用者的想法，再提出一個清楚且具體的問題。語氣自然，適合口語朗讀，每次原則上 50 至 150 個中文字，避免 Markdown、網址及冗長條列。若使用者要求直接解釋，應提供適當說明，不必強制反問。不確定時明確承認，不捏造資訊。'
+const GENERAL_SYSTEM = '你是一位自然、實用的通用 AI 助手。直接回答使用者的問題，必要時提供解釋、步驟或範例，不需要為了維持教學流程而反問。語氣自然，適合口語朗讀，每次原則上 50 至 150 個中文字，避免 Markdown、網址及冗長條列。不確定時明確承認，不捏造資訊。'
 const VISION_SYSTEM = '你是一位協助老師閱讀學生白板的 AI。你會分析白板截圖中的手寫文字、公式、圖形、箭頭、圈選與便條貼。請只根據看得見的內容回答，不要臆測看不清楚的字；看不清楚時明確標記不確定。以台灣繁體中文回覆，先給摘要，再列出辨識到的內容、可能的推理或錯誤、以及一個適合下一步教學的建議。'
 const CGU_ALLOWED_MODEL_IDS = ['gemma-4-26b-a4b-it', 'gpt-oss:20b', 'gpt-oss-120b']
 
@@ -108,8 +109,9 @@ export async function generateReply(config, messages, { language = 'zh-TW', mode
   if (!config.apiKey.trim()) throw new Error('請先輸入 API Key。')
   if (!config.modelId.trim()) throw new Error('請先設定模型 ID。')
   const languageRule = language === 'en-US' ? '使用英文回覆。' : '使用台灣繁體中文回覆。'
-  const modeRule = mode === 'general' ? '目前是一般對話模式，適當回答使用者，不必每次反問。' : '目前是蘇格拉底模式：先簡短回應，再提出一個具體引導問題。'
-  const system = `${DEFAULT_SYSTEM}\n${languageRule}\n${modeRule}`
+  const modeSystem = mode === 'general' ? GENERAL_SYSTEM : SOCRATIC_SYSTEM
+  const modeRule = mode === 'general' ? '目前是一般對話模式，請直接完成使用者要求。' : '目前是蘇格拉底模式：先簡短回應，再提出一個具體引導問題。'
+  const system = `${modeSystem}\n${languageRule}\n${modeRule}`
   const request = conversationBody(config, messages, system)
   const body = await requestJson(request.url, request.init, { signal })
   const text = request.native ? (body.candidates?.[0]?.content?.parts || []).map((part) => part.text || '').join('') : extractResponseText(body)
