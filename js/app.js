@@ -6,7 +6,7 @@ import { ConversationState, STATES } from './state-machine.js'
 import { createRecognition, recognitionSupported } from './speech-recognition.js'
 import { createSpeaker, primeSpeechSynthesis } from './speech-synthesis.js'
 import { createAvatarPlayer } from '../avatar/avatar-player.js'
-import { extractQuestion } from './question.js'
+import { extractQuestionDetails } from './question.js'
 import { clearLessonSession, loadLessonSession, normalizeEvaluation, normalizeTopics, parseModelJson, saveLessonSession, selectLessonChunks } from './lesson.js'
 
 const $ = (id) => document.getElementById(id)
@@ -113,15 +113,16 @@ function syncBoardQuestion() {
 }
 
 function showBoardQuestion(reply) {
-  const question = extractQuestion(reply)
-  if (!question) {
+  const details = extractQuestionDetails(reply)
+  if (!details.text) {
     pendingBoardQuestion = null
     syncBoardQuestion()
     return
   }
   pendingBoardQuestion = {
     questionId: `question-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    text: question,
+    text: details.text,
+    options: details.options,
   }
   syncBoardQuestion()
 }

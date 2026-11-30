@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { extractQuestion } from '../js/question.js'
+import { extractQuestion, extractQuestionDetails } from '../js/question.js'
 
 test('extracts the final Chinese question from an assistant reply', () => {
   assert.equal(extractQuestion('你已經抓到重點了。你覺得下一步應該檢查哪個條件？'), '你覺得下一步應該檢查哪個條件？')
@@ -16,4 +16,15 @@ test('returns no question for an explanatory reply', () => {
 
 test('supports a labelled question without punctuation', () => {
   assert.equal(extractQuestion('先整理目前的想法。\n引導問題：你會先檢查哪一個條件'), '你會先檢查哪一個條件')
+})
+
+test('extracts labelled answer options after a question', () => {
+  assert.deepEqual(extractQuestionDetails('先想想證據。你認為哪個說法最合理？\nA. 甲說法\nB. 乙說法\nC. 丙說法'), {
+    text: '你認為哪個說法最合理？',
+    options: [
+      { label: 'A', text: '甲說法' },
+      { label: 'B', text: '乙說法' },
+      { label: 'C', text: '丙說法' },
+    ],
+  })
 })
