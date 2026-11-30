@@ -31,6 +31,8 @@ test('whiteboard drawing tools are collapsed while AI interaction tools stay vis
   assert.equal(html.includes('id="whiteboardTools" class="whiteboard-tools" hidden'), true)
   assert.equal(html.includes('aria-controls="whiteboardDrawingTools whiteboardTools"'), true)
   assert.equal(html.includes('whiteboardTools.hidden = !isOpening'), true)
+  assert.equal(html.includes('.whiteboard-tools[hidden]'), true)
+  assert.equal(html.includes('.whiteboard-drawing-tools[hidden]'), true)
 
   const drawingToolsStart = html.indexOf('id="whiteboardDrawingTools"')
   const hiddenToolsStart = html.indexOf('id="whiteboardTools"')
