@@ -6,7 +6,7 @@ import { ConversationState, STATES } from './state-machine.js'
 import { createRecognition, recognitionSupported } from './speech-recognition.js'
 import { createSpeaker, primeSpeechSynthesis } from './speech-synthesis.js'
 import { createAvatarPlayer } from '../avatar/avatar-player.js'
-import { extractQuestionDetails } from './question.js'
+import { extractBoardDetails } from './question.js'
 import { createGuidedState, normalizeGuidedReply } from './guided.js'
 import { clearLessonSession, loadLessonSession, normalizeEvaluation, normalizeTopics, parseModelJson, saveLessonSession, selectLessonChunks } from './lesson.js'
 
@@ -134,7 +134,7 @@ function showBoardQuestion(reply) {
         phase: String(reply.phase || ''),
         askContinue: reply.askContinue === true,
       }
-    : { ...extractQuestionDetails(reply), summary: '', items: [], phase: '', askContinue: false }
+    : { ...extractBoardDetails(reply), summary: '', phase: '', askContinue: false }
   if (!details.text && !details.summary && !details.items.length) {
     pendingBoardQuestion = null
     syncBoardQuestion()
@@ -951,7 +951,7 @@ async function submitText(text, session = state.session, turn = state.nextTurn()
     const guidedReply = settings.mode === 'guided' ? normalizeGuidedReply(rawReply) : null
     const reply = guidedReply?.reply || rawReply
     if (guidedReply) guidedState = { ...guidedState, ...guidedReply }
-    messages = [...messages, { role: 'assistant', content: reply, ...(settings.mode === 'guided' ? { source: 'guided' } : {}) }].slice(-20); lastReply = reply; activeSpeakingText = reply; el.replay.hidden = false; renderConversation(); if (settings.mode === 'socratic' || settings.mode === 'guided') showBoardQuestion(settings.mode === 'guided' ? guidedReply : reply); else clearBoardQuestion(); state.set(STATES.SPEAKING); speaker.speak(reply); return reply
+    messages = [...messages, { role: 'assistant', content: reply, ...(settings.mode === 'guided' ? { source: 'guided' } : {}) }].slice(-20); lastReply = reply; activeSpeakingText = reply; el.replay.hidden = false; renderConversation(); showBoardQuestion(settings.mode === 'guided' ? guidedReply : reply); state.set(STATES.SPEAKING); speaker.speak(reply); return reply
   } catch (error) {
     if (!state.isCurrent(session, turn)) return
     const message = error instanceof Error ? error.message : '模型請求失敗。'

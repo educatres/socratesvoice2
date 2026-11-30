@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { extractQuestion, extractQuestionDetails } from '../js/question.js'
+import { extractBoardDetails, extractQuestion, extractQuestionDetails } from '../js/question.js'
 
 test('extracts the final Chinese question from an assistant reply', () => {
   assert.equal(extractQuestion('你已經抓到重點了。你覺得下一步應該檢查哪個條件？'), '你覺得下一步應該檢查哪個條件？')
@@ -26,5 +26,21 @@ test('extracts labelled answer options after a question', () => {
       { label: 'B', text: '乙說法' },
       { label: 'C', text: '丙說法' },
     ],
+  })
+})
+
+test('extracts a whiteboard heading and bullet items without a question mark', () => {
+  assert.deepEqual(extractBoardDetails('題目：如何判斷這個說法？\n- 檢查證據\n- 比較其他解釋'), {
+    text: '如何判斷這個說法？',
+    options: [],
+    items: ['檢查證據', '比較其他解釋'],
+  })
+})
+
+test('extracts labelled items in a general-mode reply', () => {
+  assert.deepEqual(extractBoardDetails('選項：\nA. 先觀察\nB. 再驗證'), {
+    text: '選項',
+    options: [],
+    items: ['先觀察', '再驗證'],
   })
 })

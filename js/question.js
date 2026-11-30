@@ -29,6 +29,34 @@ function inlineOptions(value) {
   return matches.map((match) => ({ label: match[1].toUpperCase(), text: cleanOption(match[2]) })).filter((item) => item.text)
 }
 
+function listRows(value) {
+  return String(value || '').split(/\n+/u).map((line) => line.trim()).filter(Boolean).map((line) => {
+    const match = line.match(/^(?:[-•*]\s+|(?:[0-9]+|[A-Da-d]|[甲乙丙丁])[.)、:：]\s+)(.+)$/u)
+    if (!match) return null
+    return cleanOption(match[1])
+  }).filter(Boolean).slice(0, 8)
+}
+
+function explicitHeading(value) {
+  const line = String(value || '').split(/\n+/u).map((item) => item.trim()).find((item) => /^(?:題目|標題|問題|主題|選項|重點)\s*[:：]/u.test(item))
+  if (!line) return ''
+  const match = line.match(/^(題目|標題|問題|主題|選項|重點)\s*[:：]\s*(.*)$/u)
+  return cleanQuestion(match?.[2]) || match?.[1] || ''
+}
+
+/**
+ * Extract content suitable for the whiteboard even when a reply has no
+ * question mark, such as a general-mode title followed by bullet points.
+ */
+export function extractBoardDetails(reply) {
+  const raw = String(reply || '').trim()
+  const question = extractQuestionDetails(raw)
+  const items = listRows(raw)
+  const heading = explicitHeading(raw)
+  const text = heading || question.text
+  return { text, options: question.options, items: question.options.length ? [] : items }
+}
+
 export function extractQuestionDetails(reply) {
   const raw = String(reply || '').trim()
   const text = extractQuestion(reply)
