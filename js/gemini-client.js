@@ -118,13 +118,14 @@ function visionMessages(imageDataUrl, prompt, metadata, language) {
   ]
 }
 
-export async function generateReply(config, messages, { language = 'zh-TW', mode = 'socratic', signal } = {}) {
+export async function generateReply(config, messages, { language = 'zh-TW', mode = 'socratic', includeBoard = false, signal } = {}) {
   if (!config.apiKey.trim()) throw new Error('請先輸入 API Key。')
   if (!config.modelId.trim()) throw new Error('請先設定模型 ID。')
   const languageRule = language === 'en-US' ? '使用英文回覆。' : '使用台灣繁體中文回覆。'
   const modeSystem = mode === 'general' ? GENERAL_SYSTEM : SOCRATIC_SYSTEM
   const modeRule = mode === 'general' ? '目前是一般對話模式，請直接完成使用者要求。' : '目前是蘇格拉底模式：先簡短回應，再提出一個具體引導問題。'
-  const system = `${modeSystem}\n${languageRule}\n${modeRule}`
+  const boardRule = includeBoard ? '\n請額外判斷哪些內容值得顯示在白板。只輸出 JSON，不要 Markdown：{"reply":"可直接朗讀的回覆","board":{"show":false,"title":"重要標題或問題；沒有就留空","message":"給使用者觀看的重點或引導；沒有就留空","items":["重要條列項目"]}}。只有重要概念、關鍵引導問題、定義、決策、提醒、步驟或總結才 board.show=true；一般寒暄、重複語句或不適合觀看的內容設為 false。items 最多 8 項，每項不超過 240 字。' : ''
+  const system = `${modeSystem}\n${languageRule}\n${modeRule}${boardRule}`
   const request = conversationBody(config, messages, system)
   const body = await requestJson(request.url, request.init, { signal })
   const text = request.native ? (body.candidates?.[0]?.content?.parts || []).map((part) => part.text || '').join('') : extractResponseText(body)

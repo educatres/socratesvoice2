@@ -7,7 +7,7 @@ import { createRecognition, recognitionSupported } from './speech-recognition.js
 import { createSpeaker, primeSpeechSynthesis } from './speech-synthesis.js'
 import { createAvatarPlayer } from '../avatar/avatar-player.js'
 import { extractBoardDetails } from './question.js'
-import { createGuidedState, normalizeGuidedReply } from './guided.js'
+import { createGuidedState, normalizeBoardReply, normalizeGuidedReply } from './guided.js'
 import { clearLessonSession, loadLessonSession, normalizeEvaluation, normalizeTopics, parseModelJson, saveLessonSession, selectLessonChunks } from './lesson.js'
 
 const $ = (id) => document.getElementById(id)
@@ -125,16 +125,22 @@ function syncBoardQuestion() {
 }
 
 function showBoardQuestion(reply) {
-  const details = settings.mode === 'guided' && reply && typeof reply === 'object'
+  const board = reply && typeof reply === 'object' ? (reply.board || reply) : null
+  const details = board
     ? {
-        text: String(reply.question || '').trim(),
-        options: Array.isArray(reply.options) ? reply.options : [],
-        summary: String(reply.summary || '').trim(),
-        items: Array.isArray(reply.items) ? reply.items : [],
-        phase: String(reply.phase || ''),
+        text: String(board.question || board.text || board.title || '').trim(),
+        options: Array.isArray(board.options) ? board.options : [],
+        summary: String(board.summary || board.message || '').trim(),
+        items: Array.isArray(board.items) ? board.items : [],
+        phase: String(board.phase || '').trim(),
         askContinue: reply.askContinue === true,
       }
     : { ...extractBoardDetails(reply), summary: '', phase: '', askContinue: false }
+  if (reply && typeof reply === 'object' && reply.board?.show === false) {
+    pendingBoardQuestion = null
+    syncBoardQuestion()
+    return
+  }
   if (!details.text && !details.summary && !details.items.length) {
     pendingBoardQuestion = null
     syncBoardQuestion()
@@ -946,12 +952,13 @@ async function submitText(text, session = state.session, turn = state.nextTurn()
   try {
     const rawReply = settings.mode === 'guided'
       ? await generateGuidedReply(config(), messages, { language: settings.language, guidedState, signal: activeAbort.signal })
-      : await generateReply(config(), messages, { language: settings.language, mode: settings.mode, signal: activeAbort.signal })
+      : await generateReply(config(), messages, { language: settings.language, mode: settings.mode, includeBoard: true, signal: activeAbort.signal })
     if (!state.isCurrent(session, turn)) return
     const guidedReply = settings.mode === 'guided' ? normalizeGuidedReply(rawReply) : null
-    const reply = guidedReply?.reply || rawReply
+    const boardReply = settings.mode === 'guided' ? null : normalizeBoardReply(rawReply)
+    const reply = guidedReply?.reply || boardReply?.reply || rawReply
     if (guidedReply) guidedState = { ...guidedState, ...guidedReply }
-    messages = [...messages, { role: 'assistant', content: reply, ...(settings.mode === 'guided' ? { source: 'guided' } : {}) }].slice(-20); lastReply = reply; activeSpeakingText = reply; el.replay.hidden = false; renderConversation(); showBoardQuestion(settings.mode === 'guided' ? guidedReply : reply); state.set(STATES.SPEAKING); speaker.speak(reply); return reply
+    messages = [...messages, { role: 'assistant', content: reply, ...(settings.mode === 'guided' ? { source: 'guided' } : {}) }].slice(-20); lastReply = reply; activeSpeakingText = reply; el.replay.hidden = false; renderConversation(); showBoardQuestion(settings.mode === 'guided' ? guidedReply : boardReply); state.set(STATES.SPEAKING); speaker.speak(reply); return reply
   } catch (error) {
     if (!state.isCurrent(session, turn)) return
     const message = error instanceof Error ? error.message : '模型請求失敗。'

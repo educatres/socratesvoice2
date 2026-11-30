@@ -107,3 +107,24 @@ test('conversation mode system events are included in the next model context', a
     globalThis.fetch = oldFetch
   }
 })
+
+test('board-aware replies ask the model to select important display content', async () => {
+  const oldWindow = globalThis.window
+  const oldFetch = globalThis.fetch
+  let request = null
+  globalThis.window = { setTimeout, clearTimeout }
+  globalThis.fetch = async (url, init) => {
+    request = { url, init }
+    return { ok: true, text: async () => JSON.stringify({ choices: [{ message: { content: JSON.stringify({ reply: '重點如下。', board: { show: true, title: '重點', items: ['第一點'] } }) } }] }) }
+  }
+  try {
+    const { generateReply } = await import(`../js/gemini-client.js?board-aware-test=${Date.now()}`)
+    const reply = await generateReply({ provider: 'cgu', apiKey: 'sk-secret', baseUrl: 'https://air.cgu.edu.tw/cgullmapi/v1', modelId: 'gemma-4-26b-a4b-it' }, [{ role: 'user', content: '請整理重點。' }], { mode: 'general', includeBoard: true })
+    assert.equal(JSON.parse(reply).board.show, true)
+    assert.equal(request.init.body.includes('哪些內容值得顯示在白板'), true)
+    assert.equal(request.init.body.includes('sk-secret'), false)
+  } finally {
+    globalThis.window = oldWindow
+    globalThis.fetch = oldFetch
+  }
+})

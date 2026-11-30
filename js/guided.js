@@ -1,4 +1,4 @@
-import { extractQuestion } from './question.js'
+import { extractBoardDetails, extractQuestion } from './question.js'
 
 export const GUIDED_PHASES = ['explore', 'clarify', 'confirm', 'complete']
 
@@ -47,6 +47,23 @@ export function normalizeGuidedReply(value) {
     question,
     askContinue,
   }
+}
+
+export function normalizeBoardReply(value) {
+  const payload = parseJson(value)
+  const raw = typeof value === 'string' ? value : ''
+  const reply = text(payload.reply || payload.text || (Object.keys(payload).length ? '' : raw), 1200)
+  const boardPayload = payload.board && typeof payload.board === 'object' ? payload.board : null
+  const fallback = extractBoardDetails(reply || raw)
+  const board = {
+    show: boardPayload ? boardPayload.show !== false : Boolean(reply || raw),
+    text: text(boardPayload?.title || boardPayload?.heading || boardPayload?.question || fallback.text, 1200),
+    summary: text(boardPayload?.message || boardPayload?.summary, 800),
+    items: itemRows(boardPayload?.items || boardPayload?.points || boardPayload?.bullets || fallback.items),
+    options: Array.isArray(boardPayload?.options) ? boardPayload.options : fallback.options,
+    phase: text(boardPayload?.phase, 40),
+  }
+  return { reply: reply || raw || '模型沒有產生可朗讀的內容。', board }
 }
 
 export function guidedStateText(state = createGuidedState()) {

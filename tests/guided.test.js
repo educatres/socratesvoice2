@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createGuidedState, normalizeGuidedReply, guidedStateText } from '../js/guided.js'
+import { createGuidedState, normalizeBoardReply, normalizeGuidedReply, guidedStateText } from '../js/guided.js'
 
 test('normalizes structured guided-thinking output with summary and bullet items', () => {
   const result = normalizeGuidedReply(JSON.stringify({
@@ -26,4 +26,20 @@ test('serializes only bounded guided state for the next model turn', () => {
   const state = { ...createGuidedState(), phase: 'clarify', summary: '目前摘要', items: ['一', '二'], question: '下一題？', askContinue: true }
   const parsed = JSON.parse(guidedStateText(state))
   assert.deepEqual(parsed, state)
+})
+
+test('normalizes an LLM-selected important board message', () => {
+  const result = normalizeBoardReply(JSON.stringify({
+    reply: '我們先記住這個關鍵差異。',
+    board: { show: true, title: '關鍵差異', message: '兩個概念不能混為一談。', items: ['定義不同', '判斷依據不同'] },
+  }))
+  assert.equal(result.reply, '我們先記住這個關鍵差異。')
+  assert.equal(result.board.show, true)
+  assert.equal(result.board.text, '關鍵差異')
+  assert.deepEqual(result.board.items, ['定義不同', '判斷依據不同'])
+})
+
+test('honors an LLM decision not to put conversational filler on the board', () => {
+  const result = normalizeBoardReply(JSON.stringify({ reply: '好的，我知道了。', board: { show: false } }))
+  assert.equal(result.board.show, false)
 })
