@@ -96,6 +96,16 @@ const state = new ConversationState((next, detail) => {
 function config() { return { provider: settings.provider, apiKey: settings.apiKey, baseUrl: settings.baseUrl, modelId: settings.modelId, reasoningEffort: settings.reasoningEffort } }
 function searchConfig() { return { apiKey: settings.searchApiKey, engineId: settings.searchEngineId } }
 
+const MODE_LABELS = { socratic: '蘇格拉底引導', guided: '引導思考／釐清', general: '一般對話' }
+function modeLabel(mode) { return MODE_LABELS[mode] || MODE_LABELS.socratic }
+
+function recordModeChange(previousMode, nextMode, source) {
+  if (previousMode === nextMode) return
+  const content = `對話模式已切換為「${modeLabel(nextMode)}」。這是模式切換事件，後續請依照新模式回覆。`
+  messages = [...messages, { role: 'system', source: 'mode-change', content, displayContent: `${source}：${content}` }].slice(-20)
+  renderConversation()
+}
+
 const messageOrigin = window.location.origin === 'null' ? '*' : window.location.origin
 
 function postBoardMessage(message) {
@@ -445,10 +455,12 @@ function handleBoardMessage(event) {
   if (message.type === 'socrates.board.mode-change') {
     const mode = ['general', 'guided'].includes(message.mode) ? message.mode : 'socratic'
     if (settings.mode !== mode) {
+      const previousMode = settings.mode
       settings = { ...settings, mode }
       guidedState = createGuidedState()
       avatar.setVariant(mode)
       clearBoardQuestion()
+      recordModeChange(previousMode, mode, '白板')
       persist()
       updateSettingsForm()
     }
@@ -837,7 +849,7 @@ function renderConversation() {
   el.conversation.replaceChildren()
   for (const message of messages) {
     const article = document.createElement('article'); article.className = `message ${message.role}`
-    const heading = document.createElement('span'); heading.className = 'message-role'; heading.textContent = message.source === 'board' ? '白板分析' : message.source === 'guided' ? '引導思考' : message.role === 'user' ? '你' : '蘇格拉底'
+    const heading = document.createElement('span'); heading.className = 'message-role'; heading.textContent = message.source === 'mode-change' ? '模式切換' : message.source === 'board' ? '白板分析' : message.source === 'guided' ? '引導思考' : message.role === 'user' ? '你' : '蘇格拉底'
     const text = document.createElement('p'); text.textContent = message.displayContent || message.content
     article.append(heading, text)
     if (message.role === 'assistant') {
@@ -1055,7 +1067,7 @@ function handleKeyboard(event) {
 function setupEvents() {
   el.boardToggle.addEventListener('click', openBoard); window.addEventListener('message', handleBoardMessage); el.settingsToggle.addEventListener('click', () => el.settingsPanel.hidden ? openSettings() : closeSettings()); el.settingsClose.addEventListener('click', closeSettings); el.menuToggle.addEventListener('click', () => el.menu.hidden ? openMenu() : closeMenu()); el.menuClose.addEventListener('click', closeMenu)
   el.provider.addEventListener('change', (event) => { selectProvider(event.target.value); notifyBoardSettings() }); el.key.addEventListener('input', () => { settings = { ...settings, apiKey: el.key.value }; models = []; showModels(''); persist(); notifyBoardSettings() }); el.toggleKey.addEventListener('click', () => { const visible = el.key.type === 'text'; el.key.type = visible ? 'password' : 'text'; el.toggleKey.textContent = visible ? '顯示' : '隱藏' }); el.clearKey.addEventListener('click', () => { clearStoredKey(settings.provider); settings = { ...settings, apiKey: '', rememberKey: false }; el.key.value = ''; el.remember.checked = false; persist(); notifyBoardSettings(); showModels('已清除目前 Provider 的 API Key。') }); el.remember.addEventListener('change', () => { settings = { ...settings, rememberKey: el.remember.checked }; persist() }); el.base.addEventListener('change', () => { settings = { ...settings, baseUrl: el.base.value.trim() }; persist() }); el.model.addEventListener('input', () => { settings = { ...settings, modelId: el.model.value.trim() }; persist(); notifyBoardSettings() }); el.reasoning.addEventListener('change', () => { settings = { ...settings, reasoningEffort: el.reasoning.value }; persist() }); el.searchKey.addEventListener('input', () => { settings = { ...settings, searchApiKey: el.searchKey.value }; persist(); notifyBoardSettings() }); el.searchEngineId.addEventListener('input', () => { settings = { ...settings, searchEngineId: el.searchEngineId.value.trim() }; persist(); notifyBoardSettings() }); el.toggleSearchKey.addEventListener('click', () => { const visible = el.searchKey.type === 'text'; el.searchKey.type = visible ? 'password' : 'text'; el.toggleSearchKey.textContent = visible ? '顯示' : '隱藏' }); el.clearSearchKey.addEventListener('click', () => { settings = { ...settings, searchApiKey: '', rememberSearchKey: false }; el.searchKey.value = ''; el.rememberSearchKey.checked = false; persist(); notifyBoardSettings() }); el.rememberSearchKey.addEventListener('change', () => { settings = { ...settings, rememberSearchKey: el.rememberSearchKey.checked }; persist() }); el.testProvider.addEventListener('click', testProvider); el.testConnection.addEventListener('click', testConnection)
-  el.language.addEventListener('change', () => { settings = { ...settings, language: el.language.value, voiceName: '' }; persist(); populateVoices() }); el.voice.addEventListener('change', () => { settings = { ...settings, voiceName: el.voice.value }; persist() }); el.rate.addEventListener('input', () => { settings = { ...settings, rate: Number(el.rate.value) }; el.rateValue.value = el.rate.value; persist() }); el.mode.addEventListener('change', () => { settings = { ...settings, mode: ['general', 'guided'].includes(el.mode.value) ? el.mode.value : 'socratic' }; guidedState = createGuidedState(); avatar.setVariant(settings.mode); clearBoardQuestion(); persist(); notifyBoardSettings() }); el.character.addEventListener('change', () => { settings = { ...settings, character: el.character.value }; avatar.setCharacter(settings.character); persist(); notifyBoardSettings() })
+  el.language.addEventListener('change', () => { settings = { ...settings, language: el.language.value, voiceName: '' }; persist(); populateVoices() }); el.voice.addEventListener('change', () => { settings = { ...settings, voiceName: el.voice.value }; persist() }); el.rate.addEventListener('input', () => { settings = { ...settings, rate: Number(el.rate.value) }; el.rateValue.value = el.rate.value; persist() }); el.mode.addEventListener('change', () => { const previousMode = settings.mode; const nextMode = ['general', 'guided'].includes(el.mode.value) ? el.mode.value : 'socratic'; settings = { ...settings, mode: nextMode }; guidedState = createGuidedState(); avatar.setVariant(settings.mode); clearBoardQuestion(); recordModeChange(previousMode, nextMode, '主頁'); persist(); notifyBoardSettings() }); el.character.addEventListener('change', () => { settings = { ...settings, character: el.character.value }; avatar.setCharacter(settings.character); persist(); notifyBoardSettings() })
   el.start.addEventListener('click', primaryAction); el.stop.addEventListener('click', stopAll); el.stopSpeaking.addEventListener('click', () => { stopInterruptMonitoring(); speaker.stop(); state.set(STATES.AWAIT_TAP, '朗讀已停止；按「重新朗讀」或開始說話繼續。') }); el.replay.addEventListener('click', replayLastReply); el.retry.addEventListener('click', retry); el.clearConversation.addEventListener('click', clearConversation); el.menuClearConversation.addEventListener('click', clearConversation); el.sendManual.addEventListener('click', () => { const value = el.manual.value.trim(); if (value) { if (state.state === STATES.SPEAKING) { stopInterruptMonitoring(); speaker.stop() }; clearBoardQuestion(); primeSpeechSynthesis(settings.language); populateVoices(); state.beginSession(); submitText(value, state.session, state.nextTurn()) } }); el.manual.addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') el.sendManual.click() }); el.searchSubmit?.addEventListener('click', submitSearchPrompt); el.searchPrompt?.addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') submitSearchPrompt() })
   el.consentAccept.addEventListener('click', () => { saveConsent(); consentNeeded = false; el.consent.hidden = true; beginListening(false) }); window.addEventListener('keydown', handleKeyboard); window.speechSynthesis?.addEventListener?.('voiceschanged', populateVoices); document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' && (state.state === STATES.LISTENING || state.state === STATES.THINKING || (state.state === STATES.SPEAKING && (!boardWindow || boardWindow.closed)))) stopAll(); else if (document.visibilityState === 'visible' && pendingBoardFollowUp && state.state !== STATES.SPEAKING) runPendingBoardFollowUp() })
 }

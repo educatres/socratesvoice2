@@ -61,11 +61,23 @@ export async function listModels(config, options = {}) {
 function conversationBody(config, messages, system, { temperature = 0.6, maxTokens = 512 } = {}) {
   const base = cleanBaseUrl(config.baseUrl || providerFor(config.provider).defaultBaseUrl)
   if (config.provider === 'google' && googleNative(base)) {
-    const contents = messages.filter((message) => message.role !== 'system').map((message) => ({ role: message.role === 'assistant' ? 'model' : 'user', parts: [{ text: message.content }] }))
-    return { url: `${base}/models/${encodeURIComponent(config.modelId)}:generateContent`, init: { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.apiKey }, body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { maxOutputTokens: maxTokens, temperature } }), native: true } }
+    const contents = []
+    let pendingSystemNotice = ''
+    for (const message of messages) {
+      if (message.role === 'system') {
+        pendingSystemNotice += `${pendingSystemNotice ? '\n' : ''}[系統通知] ${message.content}`
+        continue
+      }
+      const content = `${pendingSystemNotice ? `${pendingSystemNotice}\n` : ''}${message.content}`
+      pendingSystemNotice = ''
+      contents.push({ role: message.role === 'assistant' ? 'model' : 'user', parts: [{ text: content }] })
+    }
+    if (pendingSystemNotice) contents.push({ role: 'user', parts: [{ text: pendingSystemNotice }] })
+    return { url: `${base}/models/${encodeURIComponent(config.modelId)}:generateContent`, init: { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.apiKey }, body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { maxOutputTokens: maxTokens, temperature } }) }, native: true }
   }
   if (config.provider === 'cgu' && /luna/i.test(config.modelId)) {
-    return { url: `${base}/responses`, init: { method: 'POST', headers: authHeaders(config.apiKey), body: JSON.stringify({ model: config.modelId, input: messages.at(-1)?.content || '', instructions: system, max_output_tokens: maxTokens, reasoning: { effort: config.reasoningEffort || 'medium' } }) }, responses: true, native: false }
+    const input = messages.map((message) => `${message.role === 'system' ? '[系統事件]' : message.role === 'assistant' ? 'AI' : '使用者'}：${message.content}`).join('\n')
+    return { url: `${base}/responses`, init: { method: 'POST', headers: authHeaders(config.apiKey), body: JSON.stringify({ model: config.modelId, input, instructions: system, max_output_tokens: maxTokens, reasoning: { effort: config.reasoningEffort || 'medium' } }) }, responses: true, native: false }
   }
   const all = system ? [{ role: 'system', content: system }, ...messages] : messages
   return { url: `${base}/chat/completions`, init: { method: 'POST', headers: authHeaders(config.apiKey), body: JSON.stringify({ model: config.modelId, messages: all, temperature, max_tokens: maxTokens }) }, native: false }

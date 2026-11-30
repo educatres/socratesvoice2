@@ -76,3 +76,34 @@ test('guided reply sends the current thinking state and requests structured outp
     globalThis.fetch = oldFetch
   }
 })
+
+test('conversation mode system events are included in the next model context', async () => {
+  const oldWindow = globalThis.window
+  const oldFetch = globalThis.fetch
+  let request = null
+  globalThis.window = { setTimeout, clearTimeout }
+  globalThis.fetch = async (url, init) => {
+    request = { url, init }
+    return {
+      ok: true,
+      text: async () => JSON.stringify({ candidates: [{ content: { parts: [{ text: '收到。' }] } }] }),
+    }
+  }
+
+  try {
+    const { generateReply } = await import(`../js/gemini-client.js?mode-event-test=${Date.now()}`)
+    await generateReply({
+      provider: 'google', apiKey: 'sk-secret', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', modelId: 'gemini-test',
+    }, [
+      { role: 'assistant', content: '上一段回覆。' },
+      { role: 'system', source: 'mode-change', content: '對話模式已切換為「一般對話」。' },
+      { role: 'user', content: '請繼續。' },
+    ], { mode: 'general' })
+    const body = JSON.parse(request.init.body)
+    assert.equal(body.contents.at(-1).parts[0].text.includes('[系統通知] 對話模式已切換為「一般對話」。'), true)
+    assert.equal(request.init.body.includes('sk-secret'), false)
+  } finally {
+    globalThis.window = oldWindow
+    globalThis.fetch = oldFetch
+  }
+})
