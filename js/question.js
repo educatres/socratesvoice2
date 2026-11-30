@@ -53,7 +53,7 @@ export function extractBoardDetails(reply) {
   const question = extractQuestionDetails(raw)
   const items = listRows(raw)
   const heading = explicitHeading(raw)
-  const text = heading || question.text
+  const text = heading || question.text || raw.replace(/\s+/gu, ' ').trim().slice(0, 1200)
   return { text, options: question.options, items: question.options.length ? [] : items }
 }
 

@@ -44,3 +44,11 @@ test('extracts labelled items in a general-mode reply', () => {
     items: ['先觀察', '再驗證'],
   })
 })
+
+test('keeps a plain AI reply visible so the next message reopens the board layer', () => {
+  assert.deepEqual(extractBoardDetails('這是一般模式的 AI 回覆。'), {
+    text: '這是一般模式的 AI 回覆。',
+    options: [],
+    items: [],
+  })
+})
