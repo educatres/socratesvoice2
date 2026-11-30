@@ -226,34 +226,6 @@
       font-variant-numeric: tabular-nums;
     }
 
-    #zoomLabel {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-width: 66px;
-      height: 38px;
-      padding: 0 10px;
-      border-radius: 7px;
-      background: #eef3f6;
-      color: #26364d;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-
-    #fixedBoardLabel {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-width: 82px;
-      height: 38px;
-      padding: 0 10px;
-      border-radius: 7px;
-      background: #eef3f6;
-      color: #26364d;
-      font-size: .82rem;
-      white-space: nowrap;
-    }
-
     #status {
       position: fixed;
       left: 50%;
@@ -730,7 +702,7 @@
   </style>
 </head>
 <body>
-  <main id="app" aria-label="固定白板">
+  <main id="app" aria-label="互動白板">
     <canvas id="board"></canvas>
 
     <div id="toolbar" role="toolbar" aria-label="白板工具列">
@@ -783,7 +755,6 @@
           <option value="guided">引導思考／釐清</option>
           <option value="general">一般模式</option>
         </select>
-        <span id="fixedBoardLabel">固定白板</span>
       </div>
     </div>
 
@@ -885,7 +856,6 @@
     const widthSlider = document.getElementById("widthSlider");
     const widthValue = document.getElementById("widthValue");
     const smoothToggleBtn = document.getElementById("smoothToggleBtn");
-    const zoomLabel = document.getElementById("fixedBoardLabel");
     const undoBtn = document.getElementById("undoBtn");
     const deleteSelectedBtn = document.getElementById("deleteSelectedBtn");
     const clearBtn = document.getElementById("clearBtn");
@@ -1498,12 +1468,7 @@
       drawStroke(ctx, currentStroke);
       drawPreviewShape();
       drawSelectionBox();
-      updateZoomLabel();
       updateStickyEditorPosition();
-    }
-
-    function updateZoomLabel() {
-      zoomLabel.textContent = "固定白板";
     }
 
     function setTool(tool) {

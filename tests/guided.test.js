@@ -43,3 +43,11 @@ test('honors an LLM decision not to put conversational filler on the board', () 
   const result = normalizeBoardReply(JSON.stringify({ reply: '好的，我知道了。', board: { show: false } }))
   assert.equal(result.board.show, false)
 })
+
+test('normalizes structured board options for whiteboard rendering', () => {
+  const result = normalizeBoardReply(JSON.stringify({
+    reply: '請選擇下一步。',
+    board: { show: true, title: '下一步', options: [{ label: 'A', text: '先觀察' }, 'B. 再驗證'] },
+  }))
+  assert.deepEqual(result.board.options, [{ label: 'A', text: '先觀察' }, { label: 'B', text: '再驗證' }])
+})

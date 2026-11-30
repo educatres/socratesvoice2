@@ -40,8 +40,8 @@ test('extracts a whiteboard heading and bullet items without a question mark', (
 test('extracts labelled items in a general-mode reply', () => {
   assert.deepEqual(extractBoardDetails('選項：\nA. 先觀察\nB. 再驗證'), {
     text: '選項',
-    options: [],
-    items: ['先觀察', '再驗證'],
+    options: [{ label: 'A', text: '先觀察' }, { label: 'B', text: '再驗證' }],
+    items: [],
   })
 })
 

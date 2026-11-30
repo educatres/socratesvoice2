@@ -29,6 +29,16 @@ function itemRows(value) {
   return values.map((item) => text(item, 240).replace(/^[\-•*]\s*/u, '')).filter(Boolean).slice(0, 8)
 }
 
+function optionRows(value) {
+  const values = Array.isArray(value) ? value : []
+  return values.map((item) => {
+    if (item && typeof item === 'object') return { label: text(item.label, 4), text: text(item.text || item.title, 240) }
+    const raw = text(item, 240)
+    const match = raw.match(/^([A-Da-d]|[1-9][0-9]?|[甲乙丙丁])\s*[.)、:：]\s*(.+)$/u)
+    return match ? { label: match[1].toUpperCase(), text: text(match[2], 240) } : { label: '', text: raw }
+  }).filter((item) => item.text).slice(0, 8)
+}
+
 export function normalizeGuidedReply(value) {
   const payload = parseJson(value)
   const raw = typeof value === 'string' ? value : ''
@@ -44,6 +54,7 @@ export function normalizeGuidedReply(value) {
     phase,
     summary,
     items,
+    options: optionRows(payload.options),
     question,
     askContinue,
   }
@@ -60,7 +71,7 @@ export function normalizeBoardReply(value) {
     text: text(boardPayload?.title || boardPayload?.heading || boardPayload?.question || fallback.text, 1200),
     summary: text(boardPayload?.message || boardPayload?.summary, 800),
     items: itemRows(boardPayload?.items || boardPayload?.points || boardPayload?.bullets || fallback.items),
-    options: Array.isArray(boardPayload?.options) ? boardPayload.options : fallback.options,
+    options: optionRows(boardPayload?.options || fallback.options),
     phase: text(boardPayload?.phase, 40),
   }
   return { reply: reply || raw || '模型沒有產生可朗讀的內容。', board }

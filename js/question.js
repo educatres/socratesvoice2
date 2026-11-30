@@ -53,8 +53,10 @@ export function extractBoardDetails(reply) {
   const question = extractQuestionDetails(raw)
   const items = listRows(raw)
   const heading = explicitHeading(raw)
+  const labelledOptions = question.options.length ? question.options : optionRows(raw)
+  const options = labelledOptions.length >= 2 ? labelledOptions.slice(0, 8) : (question.options.length ? question.options : inlineOptions(raw).slice(0, 8))
   const text = heading || question.text || raw.replace(/\s+/gu, ' ').trim().slice(0, 1200)
-  return { text, options: question.options, items: question.options.length ? [] : items }
+  return { text, options, items: options.length ? [] : items }
 }
 
 export function extractQuestionDetails(reply) {

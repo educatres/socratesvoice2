@@ -16,3 +16,9 @@ test('whiteboard uses one toggle button for recording and pausing', async () => 
   assert.equal(html.includes('voice-stop-request'), true)
   assert.equal(html.includes('voice-start-request'), true)
 })
+
+test('whiteboard no longer renders the fixed-board control', async () => {
+  const html = await readFile(new URL('../board.html', import.meta.url), 'utf8')
+  assert.equal(html.includes('fixedBoardLabel'), false)
+  assert.equal(html.includes('固定白板'), false)
+})

@@ -18,7 +18,7 @@
 - API 請求 45 秒逾時、AbortController 取消、429／401／403／404／5xx／CORS 可理解錯誤。
 - iOS Safari 朗讀預熱：開始說話／送出文字時先以無聲 utterance 解鎖 speech queue；若自動朗讀被瀏覽器攔截，可點「重新朗讀」以使用者手勢再次觸發。
 - AI 回覆下方提供「朗讀這段」，直接呼叫 iPhone Safari 的 `window.speechSynthesis`／`SpeechSynthesisUtterance`，不使用外部 TTS API。
-- 獨立固定白板分頁：可使用筆刷與形狀；取消便條貼、無邊際平移與縮放，按「✦ AI 分析」後以較小快照交給 CGU Gemma 判讀。
+- 獨立白板分頁：可使用筆刷與形狀；取消便條貼、無邊際平移與縮放，按「✦ AI 分析」後以較小快照交給 CGU Gemma 判讀。
 - 白板右下角提供與主頁同步的語音控制，以及「顯示AI的訊息」按鈕，可重新顯示最近一則已關閉的 AI訊息。
 - 白板以 `postMessage` 與主頁溝通；API Key 留在主頁，不放入白板 URL 或白板資料。白板可切換蘇格拉底／一般模式，並可一鍵清除聊天、AI 問題、講義課堂與白板內容（保留 API Key）。
 - AI 網路搜尋：使用者可從語音／文字或白板搜尋面板提出搜尋要求；AI 先產生關鍵詞，再透過 Google Programmable Search JSON API 取得結果並整理成白板卡片。點選卡片後，AI 會把該筆摘要、來源與目前對話脈絡帶回主對話。
