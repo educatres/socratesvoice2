@@ -536,11 +536,10 @@
       backdrop-filter: blur(14px);
     }
 
-    #voiceControls button { min-width: 104px; font-weight: 700; }
-    #voiceRecordButton { color: #fff; border-color: #0f8b8d; background: #0f8b8d; }
-    #voiceRecordButton:hover { color: #fff; border-color: #0b7072; background: #0b7072; }
-    #voiceRecordButton[aria-pressed="true"] { color: #fff; border-color: #b42318; background: #b42318; }
-    #voicePauseButton { color: var(--danger); }
+    #voiceControls button { min-width: 132px; font-weight: 700; }
+    #voiceToggleButton { color: #fff; border-color: #0f8b8d; background: #0f8b8d; }
+    #voiceToggleButton:hover { color: #fff; border-color: #0b7072; background: #0b7072; }
+    #voiceToggleButton[aria-pressed="true"] { color: #fff; border-color: #b42318; background: #b42318; }
 
     #questionLayer {
       position: fixed;
@@ -857,8 +856,7 @@
       <div class="teacher-guide-actions"><button class="analyze-button" id="teacherGuideSaveBtn" type="button">儲存教師指引</button></div>
     </section>
     <div id="voiceControls" aria-label="語音錄音控制">
-      <button id="voiceRecordButton" type="button" aria-label="收音" aria-pressed="false">🎙 收音</button>
-      <button id="voicePauseButton" type="button" aria-label="暫停收音" disabled>Ⅱ 暫停收音</button>
+      <button id="voiceToggleButton" type="button" aria-label="收音" aria-pressed="false">🎙 收音</button>
       <button id="voiceQuestionButton" type="button" aria-label="顯示提問" disabled>？ 顯示提問</button>
     </div>
     <section id="questionLayer" aria-label="AI 引導問題" aria-live="polite" hidden>
@@ -933,8 +931,7 @@
     const clearConversationBtn = document.getElementById("clearConversationBtn");
     const conversationMode = document.getElementById("conversationMode");
     const voiceControls = document.getElementById("voiceControls");
-    const voiceRecordButton = document.getElementById("voiceRecordButton");
-    const voicePauseButton = document.getElementById("voicePauseButton");
+    const voiceToggleButton = document.getElementById("voiceToggleButton");
     const voiceQuestionButton = document.getElementById("voiceQuestionButton");
     const questionLayer = document.getElementById("questionLayer");
     const questionLayerLabel = document.getElementById("questionLayerLabel");
@@ -1776,14 +1773,23 @@
 
     function updateVoiceControls(state) {
       const active = state === "listening";
-      const busy = state === "thinking";
-      voiceRecordButton.setAttribute("aria-pressed", String(active));
-      voiceRecordButton.textContent = active ? "🎙 收音中" : "🎙 收音";
-      voiceRecordButton.setAttribute("aria-label", active ? "收音中" : "收音");
-      voiceRecordButton.disabled = busy;
-      voicePauseButton.disabled = !["listening", "speaking", "thinking"].includes(state);
-      voicePauseButton.textContent = state === "speaking" ? "Ⅱ 停止朗讀" : "Ⅱ 暫停收音";
-      voicePauseButton.setAttribute("aria-label", state === "speaking" ? "停止朗讀" : "暫停收音");
+      const interruptible = ["listening", "speaking", "thinking"].includes(state);
+      voiceToggleButton.setAttribute("aria-pressed", String(active));
+      voiceToggleButton.disabled = false;
+      if (state === "listening") {
+        voiceToggleButton.textContent = "Ⅱ 暫停收音";
+        voiceToggleButton.setAttribute("aria-label", "暫停收音");
+      } else if (state === "speaking") {
+        voiceToggleButton.textContent = "Ⅱ 停止朗讀";
+        voiceToggleButton.setAttribute("aria-label", "停止朗讀");
+      } else if (state === "thinking") {
+        voiceToggleButton.textContent = "Ⅱ 停止處理";
+        voiceToggleButton.setAttribute("aria-label", "停止處理");
+      } else {
+        voiceToggleButton.textContent = "🎙 收音";
+        voiceToggleButton.setAttribute("aria-label", "收音");
+      }
+      voiceToggleButton.dataset.interruptible = String(interruptible);
     }
 
     function showQuestionLayer(message) {
@@ -3385,11 +3391,9 @@
     teacherGuideSaveBtn.addEventListener("click", saveTeacherGuide);
     teacherGuidePanel.addEventListener("change", updateTeacherGuidePreview);
     teacherGuideCustom.addEventListener("input", updateTeacherGuidePreview);
-    voiceRecordButton.addEventListener("click", () => {
-      sendToParent({ type: "socrates.board.voice-start-request" });
-    });
-    voicePauseButton.addEventListener("click", () => {
-      sendToParent({ type: "socrates.board.voice-stop-request" });
+    voiceToggleButton.addEventListener("click", () => {
+      const interruptible = voiceToggleButton.dataset.interruptible === "true";
+      sendToParent({ type: interruptible ? "socrates.board.voice-stop-request" : "socrates.board.voice-start-request" });
     });
     voiceQuestionButton.addEventListener("click", showLatestQuestion);
     questionPrevious.addEventListener("click", () => {
