@@ -3300,6 +3300,8 @@
 
     clearConversationBtn.addEventListener("click", () => {
       if (!confirm("確定要清除聊天記錄、AI 問題、講義課堂與整個白板嗎？API Key 會保留。")) return;
+      // Clear the local AI-message history immediately, even while the parent page is processing the request.
+      clearQuestionHistory();
       if (window.opener && !window.opener.closed) {
         sendToParent({ type: "socrates.board.clear-all-request" });
         showStatus("正在清除主頁與白板資料…");

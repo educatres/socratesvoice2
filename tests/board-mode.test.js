@@ -40,3 +40,12 @@ test('whiteboard drawing tools are collapsed while AI interaction tools stay vis
   assert.ok(html.indexOf('id="undoBtn"') < aiToolsStart)
   assert.ok(html.indexOf('data-tool="pen"') > drawingToolsStart && html.indexOf('data-tool="pen"') < hiddenToolsStart)
 })
+
+test('clearing the whiteboard conversation also clears the AI-message history immediately', async () => {
+  const html = await readFile(new URL('../board.html', import.meta.url), 'utf8')
+  const clearHandlerStart = html.indexOf('clearConversationBtn.addEventListener')
+  const clearHandlerEnd = html.indexOf('});', clearHandlerStart)
+  const clearHandler = html.slice(clearHandlerStart, clearHandlerEnd)
+  assert.ok(clearHandler.includes('clearQuestionHistory();'))
+  assert.equal(html.includes('socrates.board.question-history-clear'), true)
+})
