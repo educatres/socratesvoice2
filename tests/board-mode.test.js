@@ -27,6 +27,8 @@ test('whiteboard drawing tools are collapsed while AI interaction tools stay vis
   const html = await readFile(new URL('../board.html', import.meta.url), 'utf8')
   assert.equal(html.includes('id="whiteboardToolsToggle"'), true)
   assert.equal(html.includes('啟用白板'), true)
+  assert.equal(html.includes('class="icon-button active" type="button" data-tool="select"'), true)
+  assert.equal(html.includes('let activeTool = "select"'), true)
   assert.equal(html.includes('id="whiteboardDrawingTools" class="whiteboard-drawing-tools" hidden'), true)
   assert.equal(html.includes('id="whiteboardTools" class="whiteboard-tools" hidden'), true)
   assert.equal(html.includes('aria-controls="whiteboardDrawingTools whiteboardTools"'), true)

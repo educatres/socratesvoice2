@@ -686,9 +686,9 @@
     <div id="toolbar" role="toolbar" aria-label="白板工具列">
       <div id="whiteboardDrawingTools" class="whiteboard-drawing-tools" hidden>
         <div class="tool-group" aria-label="繪圖工具">
-          <button class="icon-button active" type="button" data-tool="pen" title="筆刷" aria-label="筆刷">✎</button>
+          <button class="icon-button" type="button" data-tool="pen" title="筆刷" aria-label="筆刷">✎</button>
           <button class="icon-button" type="button" data-tool="strokeEraser" title="筆畫橡皮擦" aria-label="筆畫橡皮擦">⌧</button>
-          <button class="icon-button" type="button" data-tool="select" title="選擇筆畫" aria-label="選擇筆畫">☝</button>
+          <button class="icon-button active" type="button" data-tool="select" title="拖放／選擇筆畫" aria-label="拖放／選擇筆畫">☝</button>
         </div>
 
         <div class="tool-group" aria-label="筆觸設定">
@@ -917,7 +917,7 @@
     let strokes = [];
     let undoStack = [];
     let redoStack = [];
-    let activeTool = "pen";
+    let activeTool = "select";
     let strokeColor = DEFAULT_STROKE_COLOR;
     let stickyColor = DEFAULT_STICKY_COLOR;
     let smoothStrokes = true;
